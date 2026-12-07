@@ -4,6 +4,7 @@ package tracing
 
 import (
 	"context"
+	"regexp"
 	"slices"
 	"time"
 
@@ -66,7 +67,7 @@ func BindLocalTask(ctx context.Context, s contracts.AssignmentStatus, kind, ques
 	if t := TraceFromContext(ctx); t != nil {
 		t.mu.Lock()
 		defer t.mu.Unlock()
-		t.pendingDelivery.Tasks = append(t.pendingDelivery.Tasks, TaskDiagnosis{AssignmentStatus: s, Kind: kind, Question: question, Subject: subject})
+		t.pendingDelivery.Tasks = append(t.pendingDelivery.Tasks, TaskDiagnosis{AssignmentStatus: s, Kind: kind, Question: localQuestionPreview(question), Subject: localQuestionPreview(subject)})
 	}
 }
 
@@ -109,7 +110,11 @@ func RecordTurnIntent(ctx context.Context, intent string, previous *QuestionRef)
 		t.mu.Lock()
 		defer t.mu.Unlock()
 		t.pendingDelivery.Intent = intent
-		t.pendingDelivery.Previous = previous
+		if previous != nil {
+			ref := *previous
+			ref.Question = localQuestionPreview(ref.Question)
+			t.pendingDelivery.Previous = &ref
+		}
 	}
 }
 
@@ -201,4 +206,19 @@ func (t *TurnTrace) FinishLocalDelivery(kind string) {
 		d.Outcome = "undelivered"
 	}
 	t.Delivery = &d
+}
+
+// 凭据声明整段隐去，避免只遮掉带引号或空格的秘密的一部分。
+var sensitiveQuestion = regexp.MustCompile(`(?i)(authorization|api[_-]?key|bearer|password|cookie|token|密码|密钥|口令)\s*[:：= ]`)
+
+// localQuestionPreview 只保留能辨认任务的有界原话；完整用户输入沿用本地原始追踪。
+func localQuestionPreview(text string) string {
+	if sensitiveQuestion.MatchString(text) {
+		return "[已隐藏]"
+	}
+	r := []rune(redactTracePreview(text))
+	if len(r) > 160 {
+		return string(r[:160]) + "…"
+	}
+	return string(r)
 }

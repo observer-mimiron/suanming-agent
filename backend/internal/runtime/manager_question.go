@@ -125,11 +125,19 @@ func (p ExecutionPlan) consultationQuestion(message string) string {
 	return message
 }
 
-// shouldClarifyBaziContinuation 判断用户是否在已交付的整盘解读后只说了“继续”。
-func shouldClarifyBaziContinuation(st *state.SessionState, route policy.ApprovedRoute, message string) bool {
+// isContinuationRequest 标识没有指定新问题的接续原话，供路由及本地追踪共用。
+func isContinuationRequest(message string) bool {
 	switch strings.Trim(strings.TrimSpace(message), "。！!，,？?") {
 	case "继续", "继续啊", "接着说", "继续说", "接着讲":
+		return true
 	default:
+		return false
+	}
+}
+
+// shouldClarifyBaziContinuation 判断用户是否在已交付的整盘解读后只说了“继续”。
+func shouldClarifyBaziContinuation(st *state.SessionState, route policy.ApprovedRoute, message string) bool {
+	if !isContinuationRequest(message) {
 		return false
 	}
 	if st == nil || st.Pending != nil || route.PendingAction == "cancel" ||

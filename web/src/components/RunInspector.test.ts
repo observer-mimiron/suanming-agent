@@ -142,4 +142,28 @@ describe('RunInspector', () => {
     await wrapper.find('input[type="checkbox"]').setValue(true)
     expect(wrapper.text()).toContain('完整用户输入')
   })
+  it('distinguishes a completed request from an undelivered task and copies its diagnosis', async () => {
+    const inspection = sampleInspection()
+    inspection.status = 'ok'
+    const failure = { dispatch: 2, stage: 'review', result: 'failed', code: 'missing', duration_ms: 3 }
+    inspection.delivery = { outcome: 'undelivered', intent: 'fortune_followup',
+      previous_question: { question: '整体吧', timestamp: '2026-12-07', trace_id: 'trc_previous' },
+      tasks: [{ id: 'task-1', part_id: 'part-1', kind: 'reading', question: '整体解读', owner_id: 'profile-v2', state: 'failed', recovered: false, first_failure: failure, final_block: failure }] }
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+    const wrapper = mount(RunInspector, { props: { inspection, transport: null } })
+    expect(wrapper.text()).toContain('请求 ok')
+    expect(wrapper.text()).toContain('交付 未交付')
+    expect(wrapper.text()).toContain('trc_previous')
+    expect(wrapper.text()).toContain('profile-v2')
+    expect(wrapper.text()).toContain('最终阻塞 派发 2 / review / missing')
+    await wrapper.findAll('button').find(b => b.text() === '复制诊断 JSON')!.trigger('click')
+    expect(JSON.parse(writeText.mock.calls[0][0]).delivery).toEqual(inspection.delivery)
+  })
+
+  it('labels a legacy trace without delivery evidence', () => {
+    const wrapper = mount(RunInspector, { props: { inspection: sampleInspection(), transport: null } })
+    expect(wrapper.text()).toContain('交付 未记录')
+  })
+
 })

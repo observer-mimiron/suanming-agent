@@ -81,24 +81,7 @@ func NewExecutor(reg *tools.Registry, sr *specialists.Registry, model einomodel.
 //  5. 在 Graph 返回后执行唯一 final guard，再保存 follow-up 资产。
 func (e *Executor) Execute(ctx context.Context, sink EventSink, st *state.SessionState, route policy.ApprovedRoute, message string) (turnType string, assistantText string, err error) {
 	verifiedContinuation := shouldClarifyBaziContinuation(st, route, message)
-	var previous *tracing.QuestionRef
-	if verifiedContinuation || route.TaskIntent == "fortune_followup" || route.ResumePending || len(route.AnswerParts) == 1 && route.AnswerParts[0].Kind == "rephrase" {
-		for i := len(st.RecentTurns) - 1; i >= 0; i-- {
-			p := st.RecentTurns[i]
-			if i == len(st.RecentTurns)-1 && p.Role == "user" && p.Content == message {
-				continue
-			}
-			if p.Role == "user" && (!route.ResumePending || st.Pending != nil && st.Pending.Question == p.Content) {
-				previous = &tracing.QuestionRef{Question: p.Content, Timestamp: p.Timestamp, TraceID: p.TraceID}
-				if verifiedContinuation {
-					prior := st.Execution.Assignments[0]
-					previous.SubjectID, previous.OwnerID, previous.TaskID = prior.SubjectID, prior.OwnerID, prior.ID
-				}
-				break
-			}
-		}
-	}
-	tracing.RecordTurnIntent(ctx, route.TaskIntent, previous)
+	recordFollowupIntent(ctx, st, route, message, verifiedContinuation)
 	if verifiedContinuation {
 		kind, reply, err := emitAssignedReply(ctx, sink, "clarification", "你想先展开哪一部分？可以聊日主强弱、五行取用，或大运走势。")
 		if err == nil {
@@ -274,4 +257,26 @@ func (e *Executor) Execute(ctx context.Context, sink EventSink, st *state.Sessio
 	}
 	e.manager.FinishTurn(st, finalRoute, result.TurnType)
 	return result.TurnType, finalText, nil
+}
+
+// recordFollowupIntent 区分当前路由与上一问的会话引用；只在已核实沿用时附带上一份资料。
+func recordFollowupIntent(ctx context.Context, st *state.SessionState, route policy.ApprovedRoute, message string, verifiedContinuation bool) {
+	var previous *tracing.QuestionRef
+	if isContinuationRequest(message) || route.TaskIntent == "fortune_followup" || route.ResumePending || len(route.AnswerParts) == 1 && route.AnswerParts[0].Kind == "rephrase" {
+		for i := len(st.RecentTurns) - 1; i >= 0; i-- {
+			p := st.RecentTurns[i]
+			if i == len(st.RecentTurns)-1 && p.Role == "user" && p.Content == message {
+				continue
+			}
+			if p.Role == "user" && (!route.ResumePending || st.Pending != nil && st.Pending.Question == p.Content) {
+				previous = &tracing.QuestionRef{Question: p.Content, Timestamp: p.Timestamp, TraceID: p.TraceID}
+				if verifiedContinuation {
+					prior := st.Execution.Assignments[0]
+					previous.SubjectID, previous.OwnerID, previous.TaskID = prior.SubjectID, prior.OwnerID, prior.ID
+				}
+				break
+			}
+		}
+	}
+	tracing.RecordTurnIntent(ctx, route.TaskIntent, previous)
 }
