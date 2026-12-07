@@ -62,6 +62,47 @@ func TestAssignedGraphWorstSerialRetriesAndCap(t *testing.T) {
 		}
 	}
 }
+
+// 同一次分题执行使用整轮剩余时间，独立运行时也能取得五分钟时限。
+func TestAssignedWorkerUsesTurnDeadline(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		parentTimeout time.Duration
+	}{
+		{"独立调用", 0},
+		{"路由已用去部分时间", 3 * time.Minute},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			start := time.Now()
+			earliest := start.Add(5*time.Minute - 10*time.Second)
+			if tc.parentTimeout > 0 {
+				deadline := start.Add(tc.parentTimeout)
+				var cancel context.CancelFunc
+				ctx, cancel = context.WithDeadline(ctx, deadline)
+				defer cancel()
+				earliest = deadline.Add(-10 * time.Second)
+			}
+			var workerDeadline time.Time
+			e := assignedTestExecutor(t, func(ctx context.Context, r specialists.Request) (specialists.Result, error) {
+				workerDeadline, _ = ctx.Deadline()
+				return specialists.Result{}, context.Canceled
+			})
+			s := state.NewSession("deadline")
+			s.MergeProfile(completeProfileForResolver(2001))
+			route := policy.ApprovedRoute{PrimaryDomain: "bazi", Confidence: 1, AnswerParts: []contracts.AnswerPart{{Kind: "reading", Source: "explicit", Anchor: "学业", Question: "学业"}}}
+			_, _, err := e.Execute(ctx, &recordingSink{}, s, route, "学业")
+			latest := earliest
+			if tc.parentTimeout == 0 {
+				latest = time.Now().Add(5*time.Minute - 10*time.Second)
+			}
+			if err != nil || workerDeadline.Before(earliest) || workerDeadline.After(latest) {
+				t.Fatalf("worker deadline = %v, want [%v, %v], err = %v", workerDeadline, earliest, latest, err)
+			}
+		})
+	}
+}
+
 func TestAssignedWorkerCancelsWithoutLateWrite(t *testing.T) {
 	started := make(chan struct{})
 	release := make(chan struct{})

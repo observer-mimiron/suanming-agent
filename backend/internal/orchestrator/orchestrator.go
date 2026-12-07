@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"log"
 	"strings"
-	"time"
 
 	"github.com/observer-mimiron/suanming-agent/internal/llm"
 	appRuntime "github.com/observer-mimiron/suanming-agent/internal/runtime"
@@ -75,7 +74,7 @@ func (o *Orchestrator) Run(ctx context.Context, sink EventSink, sessionID, messa
 		}
 	}()
 
-	ctx, cancel := context.WithTimeout(ctx, 120*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, appRuntime.TurnTimeout)
 	defer cancel()
 	ctx, budget := llm.WithTurnBudget(ctx, 16)
 	ctx = tracing.WithUsageReporter(ctx, budget.RecordReportedUsage)

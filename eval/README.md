@@ -60,6 +60,8 @@ python3 -m unittest eval/runner/test_run_langfuse_eval.py -v
 
 `eval-agent` 的服务地址默认 `http://localhost:8080`，Langfuse 默认 `http://localhost:3001`，可用 `LANGFUSE_URL` 指定。回放写入 `eval/reports/current/agent-replay.json`，评阅写入 `eval/reports/current/agent-evidence.json`。单独复跑某一层时，给底层两个 Python 命令加 `--tier P0`、`P1` 或 `P2`。评阅默认继承回放的层级。
 
+主评测每题的客户端时限为 660 秒，覆盖前置提问和正式提问各一轮，以及追踪读取。后端每轮最多 300 秒。
+
 需要前置对话的题可设置 `setup_response_must_contain_all` 或 `setup_response_must_not_contain`，前置正文不满足时停止该题并记录失败。启用正文保存时报告也保留 `setup_response_text`，供检查前置状态。关键词检查不能单独证明资产已创建或前置问题已答对，仍须结合 trace 和会话核对。分题回放可用 `required_observations` 指定实际必需的追踪阶段。
 
 使用本地调试追踪时，启动服务需设置 `DEBUG_HTTP=1 DEBUG_TRACE=1`。然后运行以下命令。
@@ -67,7 +69,7 @@ python3 -m unittest eval/runner/test_run_langfuse_eval.py -v
 ```sh
 python3 eval/runner/run_langfuse_eval.py --local-trace \
   --server-url http://localhost:8080 --dataset-path eval/datasets/agent-eval.json \
-  --timeout-seconds 240 --report-path eval/reports/current/agent-replay.json
+  --timeout-seconds 660 --report-path eval/reports/current/agent-replay.json
 
 python3 eval/runner/run_answer_quality_judge.py --mode evidence \
   --dataset-path eval/datasets/agent-eval.json \

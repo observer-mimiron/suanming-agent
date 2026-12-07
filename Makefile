@@ -100,7 +100,7 @@ regression:
 	@bash eval/runner/checks/run_agent_regression.sh
 
 eval-agent:
-	@python3 eval/runner/run_langfuse_eval.py --dataset-path eval/datasets/agent-eval.json --server-url $${AGENT_REGRESSION_SERVER:-http://localhost:8080} --langfuse-url $${LANGFUSE_URL:-http://localhost:3001} --timeout-seconds 240 --report-path eval/reports/current/agent-replay.json --include-response
+	@python3 eval/runner/run_langfuse_eval.py --dataset-path eval/datasets/agent-eval.json --server-url $${AGENT_REGRESSION_SERVER:-http://localhost:8080} --langfuse-url $${LANGFUSE_URL:-http://localhost:3001} --timeout-seconds 660 --report-path eval/reports/current/agent-replay.json --include-response
 
 eval-agent-review:
 	@python3 eval/runner/run_answer_quality_judge.py --mode evidence --dataset-path eval/datasets/agent-eval.json --current-report-path eval/reports/current/agent-replay.json --timeout-seconds 90 --report-path eval/reports/current/agent-evidence.json

@@ -19,6 +19,9 @@ import (
 	"github.com/observer-mimiron/suanming-agent/internal/tracing"
 )
 
+// TurnTimeout 是一次聊天从路由到交付共用的最长执行时间。
+const TurnTimeout = 5 * time.Minute
+
 // restoreDelivered 拒绝已裁剪、重复、错人或过期资料版本的历史引用。
 func restoreDelivered(s *state.SessionState, a *boundPart, ref state.DeliveredPart) bool {
 	if _, ok := a.boundAsset(); !ok {
@@ -423,9 +426,14 @@ func (e *Executor) runAssignments(ctx context.Context, sink EventSink, st *state
 		}
 	}
 	*st = *staged
-	ctx, cancel := context.WithTimeout(ctx, 120*time.Second)
-	defer cancel()
-	deadline, _ := ctx.Deadline()
+	// 聊天入口已开始计时，排队和专家执行共用剩余时间。独立调用也须有截止时间。
+	deadline, ok := ctx.Deadline()
+	if !ok || time.Until(deadline) > TurnTimeout {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, TurnTimeout)
+		defer cancel()
+		deadline, _ = ctx.Deadline()
+	}
 	reserve := min(time.Until(deadline)/5, 10*time.Second)
 	workerCtx, stop := context.WithDeadline(ctx, deadline.Add(-reserve))
 	defer stop()

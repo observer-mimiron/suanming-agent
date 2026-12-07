@@ -41,6 +41,8 @@
 | 八字和紫微合参 | 两个领域独立解读同一对象及目标年。明确要求比较时，主控核对每项解读，再根据已接受的原句拟写对照。补答后的综合草稿与补答一同核验，每个前提都通过后才可展示。引文或归属核验失败时保留已确认的解读并说明缺少哪一项，用户可分开核对证据、分歧和现实限制。 |
 | 具体事件的时机 | 奇门以本次问事时间和事件建盘。普通事件由领域模型解读，值符、值使取自盘卡。只有一张问时盘却要求比较或选择具体时段时，领域执行器直接说明缺少候选盘。八字或紫微咨询另外识别出生时间和目标年。只给年份时使用年中参照，换年重算，未实现的流月明确标记。 |
 
+聊天取得会话锁后，路由、专家排队、执行和交付共用 300 秒；调用方更早取消时随之停止。分题执行为收尾预留最多 10 秒。
+
 并行领域共享一轮追踪记录，读写通过同一把锁保护。模型只返回工具调用也能正常推进。不可重试的路由服务错误向客户端报告失败，可运行的保守路由单独标注降级。[路由审批](../backend/internal/supervisor/approved_route.go) · [确定性盘面追问](../backend/internal/runtime/chart_fact.go) · [跨领域比较](../backend/internal/runtime/manager_compose.go)
 
 领域执行通过统一入口派发。Manager 是唯一会话、跨领域协调和最终答复 owner；八字、奇门、紫微是独立业务领域，不直接调用。`specialists.Runner` 是 runtime 调用领域的唯一入口；其 `Request` 只携带当前领域、只读会话投影和可选工具结果回写，不携带 `ApprovedRoute` 或完整会话。八字只有一个组合 Runner，`primary` 委托 `specialists/bazi/adapter.Runner`，`support` 委托 `runtime.ADKSpecialistRunner`；共享 LLM、工具、RAG、追踪和事件能力由 runtime 的 `SpecialistServices` 投影提供，领域不得导入 runtime。底层工具按 [ToolRunner 合同](../backend/internal/tools/runner.go)执行。
