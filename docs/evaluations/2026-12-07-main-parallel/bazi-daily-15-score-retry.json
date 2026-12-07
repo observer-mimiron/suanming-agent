@@ -1,0 +1,91 @@
+{
+  "dataset": "agent-eval",
+  "dataset_sha256": "3d2f4e4daa30d3d466995aeab22dbd2119d69174a0fbe8f9ad1dd302d51da1a1",
+  "replay_dataset_sha256": "3d2f4e4daa30d3d466995aeab22dbd2119d69174a0fbe8f9ad1dd302d51da1a1",
+  "judge_protocol_sha256": "7ee5488db481cc094392a10ffb553d57736301fbf31bf81d801b04c748d213a4",
+  "replay_digest_verified": true,
+  "mode": "evidence",
+  "model": "deepseek-v4.1-flash",
+  "tier": null,
+  "by_tier": {
+    "P0": {
+      "total": 1,
+      "pass": 0,
+      "fail": 1,
+      "review": 0,
+      "unverified": 0,
+      "error": 0
+    }
+  },
+  "by_setup_chart": {
+    "setup": {
+      "confirmed": 0,
+      "not_observed": 0,
+      "unverified": 0
+    },
+    "confirmed_outcomes": {
+      "pass": 0,
+      "fail": 0,
+      "review": 0,
+      "unverified": 0,
+      "error": 0
+    }
+  },
+  "calibration": "uncalibrated",
+  "controls_matched": 0,
+  "controls_total": 0,
+  "rows": [
+    {
+      "case_id": "bazi-daily-15",
+      "tier": "P0",
+      "source": {
+        "url": "https://www.npmjs.com/package/lunar-javascript/v/1.7.7",
+        "scope": "固定软件实现的排盘结果；开放题仅核事实、相关性与有无现实建议。",
+        "input": {
+          "solar": "1996-07-23 14:00",
+          "gender": "男",
+          "place": "香港"
+        },
+        "fields": {
+          "日主": "辛",
+          "月柱": "乙未"
+        },
+        "observation": "公历1996-07-23 14:00，男，香港当地标准时间。lunar-javascript@1.7.7；四柱与同作者的 lunar-python@1.4.8 交叉核对。日主=辛；月柱=乙未。"
+      },
+      "kind": "live",
+      "answer": "【八字命盘卡片】\n日主=辛\n日主五行=金\n农历=丙子年乙未月辛酉日\n命宫=辛卯\n身宫=辛卯\n胎元=丙戌\n年柱=丙子；天干十神=正官；藏干=癸；纳音=涧下水\n月柱=乙未；天干十神=偏财；藏干=己、丁、乙；纳音=沙中金\n日柱=辛酉；天干十神=日主；藏干=辛；纳音=石榴木\n时柱=乙未；天干十神=偏财；藏干=己、丁、乙；纳音=沙中金\n\n【回答正文】\n按传统命理，月令本气所透的偏印格先作为候选主轴，但盘面同时出现财、官杀、食神等多条路线，取哪一条要看透藏与制化，暂不定评，因此不能仅凭这个结构断定你更适合技术岗还是对外协调岗。 就你问的轮岗选择，命理层面目前只能说明两条路线都有候选结构、尚待比较，不能替你定出哪边更强；技术岗与对外协调岗的取舍，要结合你两边实际投入后的反馈来判断。 格局成败未定，且命理结构只能作取象类比，无法据此推断你的实际工作表现、能力高低或收入变化。",
+      "trace_id": "trc_d3297c1aa5ec",
+      "repeat": 1,
+      "technical_pass": true,
+      "technical_error": null,
+      "status": "advisory",
+      "verdict": "fail",
+      "reason": "没有实际比较技术岗与对外协调两种职责，也未给出试岗观察点，只以无法判断收束，未完整回应所问比较。",
+      "quote": "技术岗与对外协调岗的取舍，要结合你两边实际投入后的反馈来判断。",
+      "facts": {
+        "verdict": "pass",
+        "reason": "日主辛、月柱乙未与资料一致，且说明命理只能取象、未把未发生结果说成必然。",
+        "quote": "日主=辛"
+      },
+      "delivery": {
+        "verdict": "fail",
+        "reason": "没有实际比较技术岗与对外协调两种职责，也未给出试岗观察点，只以无法判断收束，未完整回应所问比较。",
+        "quote": "技术岗与对外协调岗的取舍，要结合你两边实际投入后的反馈来判断。"
+      },
+      "usage": {
+        "prompt_tokens": 1108,
+        "total_tokens": 12567,
+        "completion_tokens": 11459,
+        "prompt_tokens_details": {
+          "cached_tokens": 1024,
+          "image_tokens": 0,
+          "text_tokens": 1108
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 11344,
+          "text_tokens": 114
+        }
+      }
+    }
+  ]
+}
