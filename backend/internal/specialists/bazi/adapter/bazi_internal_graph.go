@@ -7,6 +7,7 @@ package adapter
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -15,6 +16,7 @@ import (
 	"github.com/observer-mimiron/suanming-agent/internal/specialists"
 	baziapplication "github.com/observer-mimiron/suanming-agent/internal/specialists/bazi/application"
 	bazidomain "github.com/observer-mimiron/suanming-agent/internal/specialists/bazi/domain"
+	"github.com/observer-mimiron/suanming-agent/internal/structured"
 	"github.com/observer-mimiron/suanming-agent/internal/tracing"
 )
 
@@ -226,7 +228,7 @@ func baziAnnotateRepairFinalAction(ctx context.Context, in *baziInternalGraphSta
 		attrs["repair.last_field"] = last.Field
 	}
 	if in.RepairAttempts > 0 {
-		tracing.RecordTaskStep(ctx, tracing.TaskStep{Stage: "repair_decision", Attempt: in.RepairAttempts, Result: string(action), Class: string(failure.Class), Code: failure.Code, Field: failure.Field}, time.Time{})
+		tracing.RecordTaskStep(ctx, tracing.TaskStep{Stage: "repair_decision", Exhausted: exhausted, Attempt: in.RepairAttempts, Result: string(action), Class: string(failure.Class), Code: failure.Code, Field: failure.Field}, time.Time{})
 	}
 	attrs["repair.final_class"] = string(failure.Class)
 	if action == repair.ActionAccept {
@@ -415,7 +417,12 @@ func baziRecordInternalFailure(ctx context.Context, in *baziInternalGraphState, 
 		attrs["bazi.contract.violation_field"] = repairFailure.Field
 		attrs["bazi.contract.violation_message"] = truncateTracePreview(repairFailure.Message, 240)
 	}
-	tracing.RecordTaskStep(ctx, tracing.TaskStep{Stage: stage, Attempt: in.RepairAttempts + 1, Result: "failed", Class: in.Failure.FailureClass, Code: in.Failure.FailureCode, Field: currentRepairFailure.Field}, time.Time{})
+	field := currentRepairFailure.Field
+	var schemaErr *structured.Error
+	if errors.As(err, &schemaErr) && schemaErr.Field != "" {
+		field = schemaErr.Field
+	}
+	tracing.RecordTaskStep(ctx, tracing.TaskStep{Stage: stage, Attempt: in.RepairAttempts + 1, Result: "failed", Class: in.Failure.FailureClass, Code: in.Failure.FailureCode, Field: field}, time.Time{})
 	// 仅在本轮已有业务 repair 且当前 policy 不再允许继续 repair 时补写终态；
 	// 复用安全投影，避免把 repair 后的候选正文或 feedback value 写入 trace。
 	if hasCurrentRepairFailure {

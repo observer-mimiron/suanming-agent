@@ -18,6 +18,7 @@ type TaskStep struct {
 	Result     string `json:"result"`
 	Class      string `json:"class,omitempty"`
 	Code       string `json:"code,omitempty"`
+	Exhausted  bool   `json:"exhausted,omitempty"`
 	Field      string `json:"field,omitempty"`
 	DurationMS int64  `json:"duration_ms"`
 }
@@ -46,10 +47,11 @@ type QuestionRef struct {
 
 // DeliveryDiagnosis 只在本地请求结束时封存，保留交付证据与专业正确性的界限。
 type DeliveryDiagnosis struct {
-	Outcome  string          `json:"outcome"`
-	Intent   string          `json:"intent,omitempty"`
-	Previous *QuestionRef    `json:"previous_question,omitempty"`
-	Tasks    []TaskDiagnosis `json:"tasks,omitempty"`
+	Outcome            string          `json:"outcome"`
+	ConversationIntent string          `json:"conversation_intent,omitempty"`
+	Intent             string          `json:"intent,omitempty"`
+	Previous           *QuestionRef    `json:"previous_question,omitempty"`
+	Tasks              []TaskDiagnosis `json:"tasks,omitempty"`
 }
 
 type taskContext struct {
@@ -123,6 +125,7 @@ func (t *TurnTrace) FinishLocalDelivery(kind string) {
 	}
 	d := t.pendingDelivery
 	if snap, ok := executionSnapshotFromTrace(t); ok {
+		d.ConversationIntent = snap.ConversationIntent
 		if snap.TaskIntent != "" {
 			d.Intent = snap.TaskIntent
 		}

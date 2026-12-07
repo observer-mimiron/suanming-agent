@@ -57,6 +57,7 @@ export interface TaskStep {
   stage: string;
   attempt?: number;
   result: string;
+  exhausted?: boolean;
   class?: string;
   code?: string;
   field?: string;
@@ -84,7 +85,8 @@ export interface RunInspection {
   delivery?: {
     outcome: string;
     intent?: string;
-    previous_question?: { question: string; timestamp: string; trace_id?: string };
+    conversation_intent?: string;
+    previous_question?: { question: string; timestamp: string; trace_id?: string; subject_id?: string; owner_id?: string; task_id?: string };
     tasks?: TaskDiagnosis[];
   };
   trace_id: string;

@@ -199,6 +199,7 @@ func (e *Executor) baziRepairNode(ctx context.Context, in *baziInternalGraphStat
 		ValidatorVersion:  "bazi-contract-v2",
 	})
 	in.RepairAttempts++
+	ctx = context.WithValue(ctx, repairAttemptKey{}, attempt)
 	start := time.Now()
 	tracing.RecordTaskStep(ctx, tracing.TaskStep{Stage: "internal_repair", Attempt: attempt, Result: "started", Class: string(failure.Class), Code: failure.Code, Field: failure.Field}, start)
 	defer func() {

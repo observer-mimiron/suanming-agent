@@ -43,8 +43,8 @@
       </div>
 
       <section v-if="inspection" class="task-delivery">
-        <div>当轮意图 {{ inspection.delivery?.intent || '未记录' }}</div>
-        <div v-if="inspection.delivery?.previous_question">关联上一问「{{ inspection.delivery.previous_question.question }}」 · {{ inspection.delivery.previous_question.timestamp }} · {{ inspection.delivery.previous_question.trace_id || '追踪编号未记录' }}</div>
+        <div>当轮意图 {{ [inspection.delivery?.intent, inspection.delivery?.conversation_intent].filter(Boolean).join(' / ') || '未记录' }}</div>
+        <div v-if="inspection.delivery?.previous_question">关联上一问「{{ inspection.delivery.previous_question.question }}」 · {{ inspection.delivery.previous_question.timestamp }} · {{ inspection.delivery.previous_question.trace_id || '追踪编号未记录' }} {{ inspection.delivery.previous_question.owner_id }}</div>
         <article v-for="task in inspection.delivery?.tasks" :key="task.part_id || task.kind">
           <strong>{{ task.question }} · {{ task.kind }}</strong>
           <div>{{ [task.part_id, task.id, task.domain, task.subject, task.subject_id, task.owner_id].filter(Boolean).join(' · ') }}</div>
@@ -246,7 +246,7 @@ const outcomeLabel = computed(() => props.inspection?.delivery ? outcomes[props.
 // 只拼接后端白名单诊断值，保留派发与专家内部尝试两个编号。
 function describeStep(step?: TaskStep): string {
   if (!step) return ''
-  return [step.dispatch && `派发 ${step.dispatch}`, step.stage, step.attempt && `第 ${step.attempt} 次`, step.class, step.code, step.field].filter(Boolean).join(' / ')
+  return [step.dispatch && `派发 ${step.dispatch}`, step.stage, step.attempt && `第 ${step.attempt} 次`, step.class, step.code, step.field, step.exhausted && '重试已耗尽'].filter(Boolean).join(' / ')
 }
 
 const triageTitle = computed(() => {

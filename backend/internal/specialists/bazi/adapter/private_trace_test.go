@@ -10,6 +10,7 @@ import (
 	"github.com/cloudwego/eino/adk"
 	"github.com/cloudwego/eino/schema"
 	"github.com/observer-mimiron/suanming-agent/internal/contracts"
+	"github.com/observer-mimiron/suanming-agent/internal/repair"
 	"github.com/observer-mimiron/suanming-agent/internal/specialists"
 	"github.com/observer-mimiron/suanming-agent/internal/tracing"
 )
@@ -58,6 +59,7 @@ func TestPrivateBaziRepairDiagnostics(t *testing.T) {
 			if _, err := e.baziLifetimeDayunJudgmentNode(private, in); err != nil || in.Failure.FailureCode == "" {
 				t.Fatal(in.Failure, err)
 			}
+			in.Phase = baziPhaseRepair
 			if _, err := e.baziRepairNode(private, in); err != nil || len(builder.answers) != 0 {
 				t.Fatal(in.RepairAction, err)
 			}
@@ -67,6 +69,10 @@ func TestPrivateBaziRepairDiagnostics(t *testing.T) {
 				}
 				status.State, status.Coverage, status.Delivery = "succeeded", "covered", "direct"
 			} else {
+				builder.answers = []string{invalid}
+				if _, err := e.baziRepairNode(private, in); err != nil || !repair.BudgetExhausted(in.RepairState, in.RepairFailure.Failure()) {
+					t.Fatal("expected exhausted repair budget", err)
+				}
 				if _, err := e.baziHardErrorNode(private, in); err != nil {
 					t.Fatal(err)
 				}
