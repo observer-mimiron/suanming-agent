@@ -34,18 +34,33 @@ type boundPart struct {
 	background       string
 	firstReading     bool
 	readyToCommit    bool
-	quotedNatalChart bool // 缺口答复已从当前资料版本的本命盘交付确定字段。
+	quotedChart      bool // 缺口答复已从绑定的盘交付确定字段。
 	ordinaryAdvice   bool // 本次建议按本人自述验收，标题和缺口也沿用用户原问。
 }
 
 // methodDomain 只派发已注册的方法，保留显式指定的不支持项。
 func methodDomain(name, fallback string) string {
-	switch strings.TrimSpace(name) {
-	case "":
+	name = strings.TrimSpace(name)
+	if name == "" {
 		if fallback == "" {
 			return "bazi"
 		}
 		return methodDomain(fallback, "")
+	}
+	// 路由可保留原话中的“按八字看”。只去除方法前后的固定动词，多个方法和未知内容仍拒绝。
+	for _, prefix := range []string{"按", "用", "使用"} {
+		if strings.HasPrefix(name, prefix) {
+			name = strings.TrimSpace(strings.TrimPrefix(name, prefix))
+			break
+		}
+	}
+	for _, suffix := range []string{"看看", "看", "分析"} {
+		if strings.HasSuffix(name, suffix) {
+			name = strings.TrimSpace(strings.TrimSuffix(name, suffix))
+			break
+		}
+	}
+	switch name {
 	case "八字", "四柱", "bazi":
 		return "bazi"
 	case "紫微", "紫薇", "紫微斗数", "ziwei":
@@ -177,6 +192,22 @@ func bindWithPreviousCase(st *state.SessionState, route policy.ApprovedRoute, p 
 				}
 			}
 		}
+		if c.ID == "" && prior == "" {
+			old, status := previousQimenCase(st, original, ids)
+			switch status {
+			case "matched":
+				c = old
+				t.QuestionTime, t.Source = old.EventTime.Format(time.RFC3339), "prior_case"
+				q = "原问事：" + old.Question + "。本轮追问时间：" + t.TargetAt + "。本轮追问：" + original
+			case "ambiguous":
+				a.stop("blocked", "case", "找到多个相符的问事，请说明要接着看哪一件。")
+				return a
+			case "missing_chart":
+				a.status.OwnerID = old.ID
+				a.stop("blocked", "case", "上次的问事盘没有保存，无法继续引用。请确认是否为这件事重新起盘。")
+				return a
+			}
+		}
 		if c.ID == "" {
 			c = st.NewAssignmentCase(q, ids, at)
 		}
@@ -249,8 +280,18 @@ func bindWithPreviousCase(st *state.SessionState, route policy.ApprovedRoute, p 
 	a.view = view
 	a.plan = ExecutionPlan{Route: r, natalQuestion: q, TurnContext: t, Domains: []string{d}, ConsultationKind: r.ConsultationKind, SafetyProfile: safetyProfileForRoute(r)}
 	a.plan.Requirements = selectArtifactRequirementsForTurn(view, r, t, []string{d})
-	if d == "qimen" && len(p.Subjects) == 0 {
-		a.plan.Requirements[0].SubjectIDs = nil
+	if d == "qimen" {
+		if t.Source == "prior_case" {
+			// 旧事件未关联人物时，追问中的“我”不能改变已保存盘的归属合同。
+			for _, event := range view.Cases {
+				if event.ID == t.CaseID {
+					a.plan.Requirements[0].SubjectIDs = append([]string(nil), event.SubjectIDs...)
+					break
+				}
+			}
+		} else if len(p.Subjects) == 0 {
+			a.plan.Requirements[0].SubjectIDs = nil
+		}
 	}
 	a.status.State = "ready"
 	return a

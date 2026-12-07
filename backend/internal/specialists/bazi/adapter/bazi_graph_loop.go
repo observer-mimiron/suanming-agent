@@ -9,11 +9,13 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"time"
 
 	"github.com/observer-mimiron/suanming-agent/internal/repair"
 	"github.com/observer-mimiron/suanming-agent/internal/specialists"
 	baziapplication "github.com/observer-mimiron/suanming-agent/internal/specialists/bazi/application"
 	bazigraph "github.com/observer-mimiron/suanming-agent/internal/specialists/bazi/graph"
+	"github.com/observer-mimiron/suanming-agent/internal/tracing"
 )
 
 const (
@@ -94,7 +96,8 @@ func (e *Executor) baziContractCheckNode(ctx context.Context, in *baziInternalGr
 	if err := baziMarkInternalNode(ctx, in, "contract_check"); err != nil {
 		return nil, err
 	}
-	if in.Failure.hasFailure() && in.Phase != baziPhaseRepair {
+	// 修复模型仍未交出有效候选时，保留该错误；检查空投影会把真实错误误报为缺主轴。
+	if in.Failure.hasFailure() && (in.Phase != baziPhaseRepair || in.RecoveryCode == "repair_failed") {
 		return in, nil
 	}
 	var err error
@@ -102,7 +105,7 @@ func (e *Executor) baziContractCheckNode(ctx context.Context, in *baziInternalGr
 	if in.Phase == baziPhaseDynamic || (in.Phase == baziPhaseRepair && strings.HasPrefix(in.Failure.FailureStage, "dynamic")) {
 		stage = "dynamic_projection"
 		err = baziValidateV2Projection(in)
-	} else if in.Phase == baziPhaseLifetime {
+	} else if in.Phase == baziPhaseLifetime || (in.Phase == baziPhaseRepair && strings.HasPrefix(in.Failure.FailureStage, "lifetime")) {
 		stage = "lifetime_projection"
 		err = validateLifetimeDayunSynthesis(in.ChartState)
 	} else {
@@ -113,6 +116,7 @@ func (e *Executor) baziContractCheckNode(ctx context.Context, in *baziInternalGr
 		return in, nil
 	}
 	in.Failure = graphFailure{}
+	tracing.RecordTaskStep(ctx, tracing.TaskStep{Stage: stage, Attempt: in.RepairAttempts + 1, Result: "accepted"}, time.Time{})
 	in.FailureStage = ""
 	in.RecoveryCode = ""
 	in.FailureClass = ""
@@ -195,6 +199,26 @@ func (e *Executor) baziRepairNode(ctx context.Context, in *baziInternalGraphStat
 		ValidatorVersion:  "bazi-contract-v2",
 	})
 	in.RepairAttempts++
+	start := time.Now()
+	tracing.RecordTaskStep(ctx, tracing.TaskStep{Stage: "internal_repair", Attempt: attempt, Result: "started", Class: string(failure.Class), Code: failure.Code, Field: failure.Field}, start)
+	defer func() {
+		result := "candidate"
+		if in.RecoveryCode != "" {
+			result = "failed"
+		}
+		tracing.RecordTaskStep(ctx, tracing.TaskStep{Stage: "internal_repair", Attempt: attempt, Result: result, Code: in.RecoveryCode}, start)
+	}()
+	// 全程大运的输出和本命裁断不同；必须让原节点重做并核对逐运覆盖。
+	if strings.HasPrefix(in.Failure.FailureStage, "lifetime") {
+		out, err := e.runLifetimeDayunSynthesis(ctx, runtime.Session, in.ChartState, in.Question, feedback)
+		if err != nil {
+			baziRecordInternalFailure(ctx, in, in.Failure.FailureStage, err, "repair_failed")
+			return in, nil
+		}
+		in.ChartState.LifetimeSynthesis, in.LifetimeCandidate = out, out
+		in.RecoveryCode = ""
+		return in, nil
+	}
 	var repaired baziCanonicalSynthesis
 	if strings.HasPrefix(in.Failure.FailureStage, "dynamic") {
 		repaired, err = e.runDynamicSynthesisRepair(ctx, runtime.Session, in.ChartState, in.Canonical, in.Question, feedback)
@@ -205,6 +229,7 @@ func (e *Executor) baziRepairNode(ctx context.Context, in *baziInternalGraphStat
 		baziRecordInternalFailure(ctx, in, in.Failure.FailureStage, err, "repair_failed")
 		return in, nil
 	}
+	in.RecoveryCode = ""
 	in.Canonical = repaired
 	in.Canonical.Source = "model"
 	if strings.HasPrefix(in.Failure.FailureStage, "dynamic") {
@@ -304,6 +329,9 @@ func baziRepairFailureFromState(in *baziInternalGraphState) repair.Failure {
 // into the existing RuntimeFailure contract without changing SSE shape.
 func baziGraphTerminalText(result Result) (string, error) {
 	if !result.Failure.HasFailure() {
+		if strings.TrimSpace(result.Text) == "" {
+			return "", fmt.Errorf("八字解读没有生成正文")
+		}
 		return result.Text, nil
 	}
 	failure := graphFailureFromBaziGraph(result.Failure)

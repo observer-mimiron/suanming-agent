@@ -166,6 +166,12 @@ func applyStaticClaims(state baziCharterState, canonical baziCanonicalSynthesis,
 	canonical.PatternName = strings.TrimSpace(output.PatternName)
 	canonical.PatternRoute = strings.TrimSpace(output.PatternRoute)
 	canonical.PatternEvaluation = strings.TrimSpace(output.PatternEvaluation)
+	// 格局路线只获候选或保留判断时，不能把模型同时填入的成败选项提升为定论。
+	for _, claim := range output.Claims {
+		if claim.Slot == "pattern_usage" && (claim.Status == "candidate" || claim.Status == "withheld") {
+			canonical.PatternEvaluation = "暂不定评"
+		}
+	}
 	canonical.Limitations = staticRuntimeLimitations(state)
 	canonical.StaticReasoningSummary = staticRuntimeReasoningSummary(state)
 	canonical.ReasoningSteps = staticRuntimeReasoningSteps()

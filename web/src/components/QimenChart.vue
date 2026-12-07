@@ -82,7 +82,7 @@
             </div>
             <div class="qm-star-token">
               <span>星</span>
-              <strong>{{ cell.star || '—' }}</strong>
+              <strong>{{ displayStar(data, cell) }}</strong>
             </div>
           </div>
 
@@ -157,6 +157,17 @@ const gridCells = computed(() => {
 
 const dutyStarPalace = computed(() => props.data?.duty_star_palace || props.data?.duty_palace || '')
 const dutyDoorPalace = computed(() => props.data?.duty_door_palace || props.data?.duty_palace || '')
+
+// 天禽作值符时寄于值符落宫，原盘宫格中的八星与寄星同时显示。
+function displayStar(data: QimenChartPayload, cell: QimenCell): string {
+  const star = cell.star || '—'
+  const dutyStar = (data.value_star || '').replace(/^天/, '').replace(/星$/, '')
+  const palace = data.duty_star_palace || data.duty_palace
+  if (data.pan_schema === 'rotating_8' && dutyStar === '禽' && cell.palace === palace && cell.palace !== '中' && !star.includes('禽')) {
+    return `${star} / 禽（寄）`
+  }
+  return star
+}
 
 const palaceWuxingZh: Record<string, string> = {
   坎: '水',
@@ -288,7 +299,7 @@ function formatQimenMarkdown(data: QimenChartPayload): string {
     if (palace === (data.duty_door_palace || data.duty_palace)) lines.push('- 标记：值使所在宫')
     lines.push('- 神：' + field(cell.god))
     lines.push('- 门：' + field(cell.door))
-    lines.push('- 星：' + field(cell.star))
+    lines.push('- 星：' + displayStar(data, cell))
     lines.push('- 天盘干：' + field(cell.guest_gan))
     lines.push('- 地盘干：' + field(cell.host_gan))
   }

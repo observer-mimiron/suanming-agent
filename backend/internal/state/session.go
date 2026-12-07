@@ -14,6 +14,7 @@ import (
 
 // Turn 表示一轮对话中的一条消息（用户或助手）。
 type Turn struct {
+	TraceID   string `json:"trace_id,omitempty"`
 	Role      string `json:"role"`
 	Content   string `json:"content"`
 	Timestamp string `json:"timestamp"`

@@ -18,8 +18,10 @@ import (
 	"github.com/observer-mimiron/suanming-agent/internal/llm"
 	"github.com/observer-mimiron/suanming-agent/internal/policy"
 	"github.com/observer-mimiron/suanming-agent/internal/specialists"
+	qimenapp "github.com/observer-mimiron/suanming-agent/internal/specialists/qimen/application"
 	"github.com/observer-mimiron/suanming-agent/internal/state"
 	"github.com/observer-mimiron/suanming-agent/internal/tools"
+	"github.com/observer-mimiron/suanming-agent/internal/tracing"
 )
 
 // Executor 负责执行已批准的路由，驱动 manager-owned execution plan、
@@ -78,6 +80,44 @@ func NewExecutor(reg *tools.Registry, sr *specialists.Registry, model einomodel.
 //  4. 调用预编译 bounded Graph（preflight → decide → prefill/dispatch/aggregate）。
 //  5. 在 Graph 返回后执行唯一 final guard，再保存 follow-up 资产。
 func (e *Executor) Execute(ctx context.Context, sink EventSink, st *state.SessionState, route policy.ApprovedRoute, message string) (turnType string, assistantText string, err error) {
+	verifiedContinuation := shouldClarifyBaziContinuation(st, route, message)
+	var previous *tracing.QuestionRef
+	if verifiedContinuation || route.TaskIntent == "fortune_followup" || route.ResumePending || len(route.AnswerParts) == 1 && route.AnswerParts[0].Kind == "rephrase" {
+		for i := len(st.RecentTurns) - 1; i >= 0; i-- {
+			p := st.RecentTurns[i]
+			if i == len(st.RecentTurns)-1 && p.Role == "user" && p.Content == message {
+				continue
+			}
+			if p.Role == "user" && (!route.ResumePending || st.Pending != nil && st.Pending.Question == p.Content) {
+				previous = &tracing.QuestionRef{Question: p.Content, Timestamp: p.Timestamp, TraceID: p.TraceID}
+				if verifiedContinuation {
+					prior := st.Execution.Assignments[0]
+					previous.SubjectID, previous.OwnerID, previous.TaskID = prior.SubjectID, prior.OwnerID, prior.ID
+				}
+				break
+			}
+		}
+	}
+	tracing.RecordTurnIntent(ctx, route.TaskIntent, previous)
+	if verifiedContinuation {
+		kind, reply, err := emitAssignedReply(ctx, sink, "clarification", "你想先展开哪一部分？可以聊日主强弱、五行取用，或大运走势。")
+		if err == nil {
+			st.Execution = contracts.ExecutionSnapshot{PrimaryDomain: "bazi", ConsultationKind: route.ConsultationKind, TaskIntent: "fortune_followup",
+				ConversationIntent: "clarify", NeedsClarification: true, TurnContext: captureTurnContext(route),
+				Gate: contracts.GateContract{ExecutionMode: "clarify", Reason: "consultation_goal_unclear"}}
+			tracing.SetLocalExecutionSnapshot(tracing.TraceFromContext(ctx), st.Execution)
+			e.manager.FinishTurn(st, route, kind)
+		}
+		return kind, reply, err
+	}
+	if len(route.AnswerParts) == 0 && !route.ResumePending && route.PendingAction == "" && route.Gate.Admitted && !route.NeedsClarification && (route.Gate.ExecutionMode == "" || route.Gate.ExecutionMode == "execute") &&
+		!policy.IsConversationOnly(route.ConversationIntent) && route.ConsultationKind == contracts.ConsultationKindEventQuestion &&
+		route.PrimaryDomain == "qimen" && !qimenapp.SingleChartTimingQuestion(message) {
+		// 单件问事也须经过逐项核验，避免路由是否拆题决定用户能否收到未经核对的专家原稿。
+		question := firstNonEmpty(strings.TrimSpace(route.Slots.QuestionText), strings.TrimSpace(message))
+		route.AnswerParts = []contracts.AnswerPart{{Kind: "reading", Source: "context", Anchor: message, Question: question, MethodText: "qimen"}}
+	}
+
 	publication := newChartPublicationSink(sink, st, route, message)
 	if publication != nil {
 		sink = publication
@@ -114,7 +154,7 @@ func (e *Executor) Execute(ctx context.Context, sink EventSink, st *state.Sessio
 	}
 	plan := e.manager.planForResolvedRoute(ctx, st, route, message, turnContext)
 	route = plan.Route
-	if part, ok := scalarReadingPart(plan, message); ok {
+	if part, ok := scalarReadingPart(plan, message); ok && (plan.Domains[0] != "ziwei" || st.IsProfileComplete()) {
 		// 复用分题的候选核验和补答，防止仅有盘面依据的旧稿被当成新问题的回答。
 		route.AnswerParts = []contracts.AnswerPart{part}
 		route.Gate.ExecutionMode = "assignments"

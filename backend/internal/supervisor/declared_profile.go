@@ -21,7 +21,7 @@ const clockNumber = `(?:[0-9]{1,2}|[零一二两三四五六七八九十]{1,3})`
 
 const declarationClock = `(凌晨|早上|早晨|上午|中午|下午|傍晚|晚上)?(` + clockNumber + `)(?:[点时](?:(半)|(` + clockNumber + `)分?|整|钟)?|[:：]([0-9]{2}))`
 
-var declaredBirth = regexp.MustCompile(`^([\p{Han}]{0,12}?)(?:是|为)?([男女])[，,、]?公历([12][0-9]{3}年[0-9]{1,2}月[0-9]{1,2}日)(?:` + declarationClock + `)?(?:[，,、]在?|在)([\p{Han}]{2,8})出生$`)
+var declaredBirth = regexp.MustCompile(`^([\p{Han}]{0,12}?)(?:是|为)?([男女])(?:生|性)?[，,、]?公历([12][0-9]{3}年[0-9]{1,2}月[0-9]{1,2}日)(?:` + declarationClock + `)?(?:[，,、]在?|在)([\p{Han}]{2,8})出生$`)
 
 // clockValue 解析六十以内的中文或数字时分，拒绝含糊或不规范的写法。
 func clockValue(s string) (int, bool) {

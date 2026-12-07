@@ -7,8 +7,11 @@ package adapter
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"github.com/observer-mimiron/suanming-agent/internal/structured"
 	"strings"
+	"time"
 
 	"github.com/cloudwego/eino/adk"
 	"github.com/observer-mimiron/suanming-agent/internal/intent"
@@ -21,7 +24,9 @@ import (
 // deterministicBaziAnalysisPlanForScope 将明确的完整分题映射为完整模板，时间和明确专题限定优先。
 func deterministicBaziAnalysisPlanForScope(question string, topicOnly bool, scope string) baziAnalysisPlan {
 	plan := deterministicBaziAnalysisPlan(question, topicOnly)
-	if scope == "full" && plan.WriterTemplate != "year" && !intent.NatalTopicOnly(question, false) {
+	period := intent.RequestedPeriod(question)
+	overall := containsBaziKeyword(question, "整体", "完整", "全面") && len(period.Years) == 0 && period.Month == ""
+	if scope == "full" && (plan.WriterTemplate != "year" || overall) && !intent.NatalTopicOnly(question, false) {
 		return defaultBaziAnalysisPlan(question)
 	}
 	return plan
@@ -179,11 +184,19 @@ func runBaziInnerAgentText(ctx context.Context, builder AgentBuilder, cfg specia
 // JSON Mode 只保证 JSON 外形；Schema、未知字段、尾随数据与 DTO 合同均由 runtime 强制。
 func runBaziInnerAgentJSON[T any](ctx context.Context, builder AgentBuilder, cfg specialists.Config, view *specialists.SessionView, userPrompt string) (T, error) {
 	var out T
+	start := time.Now()
 	raw, err := runBaziInnerAgentText(ctx, builder, cfg, view, userPrompt)
 	if err != nil {
+		tracing.RecordTaskStep(ctx, tracing.TaskStep{Stage: cfg.Name, Result: "failed", Class: "generation", Code: "model_failed"}, start)
 		return out, err
 	}
 	if err := decodeStructuredOutput(cfg.StructuredSchema, raw, &out); err != nil {
+		field := ""
+		var violation *structured.Error
+		if errors.As(err, &violation) {
+			field = violation.Field
+		}
+		tracing.RecordTaskStep(ctx, tracing.TaskStep{Stage: cfg.Name, Result: "failed", Class: "validation", Code: "schema_error", Field: field}, start)
 		tracing.SetTraceAttributes(ctx, map[string]any{
 			"bazi.inner_agent.name":           cfg.Name,
 			"bazi.inner_agent.stage":          "parse_json",
@@ -192,6 +205,7 @@ func runBaziInnerAgentJSON[T any](ctx context.Context, builder AgentBuilder, cfg
 		})
 		return out, fmt.Errorf("parse inner agent %s output: %w", cfg.Name, err)
 	}
+	tracing.RecordTaskStep(ctx, tracing.TaskStep{Stage: cfg.Name, Result: "accepted"}, start)
 	return out, nil
 }
 

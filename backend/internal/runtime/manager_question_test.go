@@ -123,3 +123,43 @@ func TestCollectWithTopicUsesAssignedReading(t *testing.T) {
 		t.Fatal(plan.Route, plan.FollowupMode)
 	}
 }
+
+func TestVerifiedBaziContinuationRequiresSameRecentReading(t *testing.T) {
+	for _, tc := range []struct {
+		name, previous, owner, status, target string
+		want                                  bool
+	}{
+		{"已答整盘", "整体吧", "", "succeeded", "", true},
+		{"换人", "整体吧", "", "succeeded", "妹妹", false},
+		{"旧盘", "整体吧", "old-revision", "succeeded", "", false},
+		{"缺答", "整体吧", "", "partial", "", false},
+		{"已换题", "最近工作怎样", "", "succeeded", "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			st := state.NewSession("verified")
+			st.MergeProfile(completeProfileForResolver(2001))
+			owner := tc.owner
+			if owner == "" {
+				owner = st.ActiveFocus.ProfileRevisionID
+			}
+			st.Execution.Assignments = []contracts.AssignmentStatus{{Domain: "bazi", State: tc.status, Coverage: "covered", Delivery: "direct", OwnerID: owner, SubjectID: st.ActiveSubject().ID}}
+			st.RecentTurns = []state.Turn{{Role: "user", Content: tc.previous}, {Role: "assistant", Content: "已回答对应问题。"}}
+			r := assignedRoute(reading("八字", "整体解读命盘"))
+			r.Slots.TargetSubject = tc.target
+			r.Gate.Admitted = true
+			if got := shouldClarifyBaziContinuation(st, r, "继续啊"); got != tc.want {
+				t.Fatalf("clarify = %v, want %v", got, tc.want)
+			}
+			if shouldClarifyBaziContinuation(st, r, "继续讲用神") {
+				t.Fatal("已点明方向的追问应承接")
+			}
+			if tc.want {
+				e := Executor{manager: NewManager(nil)}
+				kind, reply, err := e.Execute(t.Context(), &recordingSink{}, st, r, "继续啊")
+				if err != nil || kind != "clarification" || !strings.Contains(reply, "哪一部分？") || st.ManagerContext.WaitingOn != "user_reply" || len(st.Execution.Assignments) != 0 {
+					t.Fatalf("clarification = %q, %q, %v", kind, reply, err)
+				}
+			}
+		})
+	}
+}

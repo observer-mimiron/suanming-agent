@@ -1,3 +1,5 @@
+// 本文件定义聊天消息、盘面及本地运行诊断的前后端传输合同。
+// 页面按实际收到的字段渲染，旧记录可缺少新增诊断。
 export interface ChatMessage {
   id: string;
   role: "user" | "assistant";
@@ -43,13 +45,48 @@ export interface QimenChartPayload {
   pan_schema?: string;
   ju_text?: string;
   duty_text?: string;
+  value_star?: string;
   duty_star_palace?: string;
   duty_door_palace?: string;
   duty_palace?: string;
   cells?: QimenCell[];
 }
 
+export interface TaskStep {
+  dispatch: number;
+  stage: string;
+  attempt?: number;
+  result: string;
+  class?: string;
+  code?: string;
+  field?: string;
+  duration_ms: number;
+}
+
+export interface TaskDiagnosis {
+  id: string;
+  part_id: string;
+  kind: string;
+  question: string;
+  domain?: string;
+  subject?: string;
+  subject_id?: string;
+  owner_id?: string;
+  state: string;
+  delivery?: string;
+  recovered: boolean;
+  steps?: TaskStep[];
+  first_failure?: TaskStep;
+  final_block?: TaskStep;
+}
+
 export interface RunInspection {
+  delivery?: {
+    outcome: string;
+    intent?: string;
+    previous_question?: { question: string; timestamp: string; trace_id?: string };
+    tasks?: TaskDiagnosis[];
+  };
   trace_id: string;
   session_id: string;
   status: "ok" | "degraded" | "fallback" | "error" | string;

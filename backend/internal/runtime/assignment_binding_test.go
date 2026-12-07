@@ -1,6 +1,7 @@
 package runtime
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -8,6 +9,34 @@ import (
 	"github.com/observer-mimiron/suanming-agent/internal/policy"
 	"github.com/observer-mimiron/suanming-agent/internal/state"
 )
+
+func TestMethodDomainAcceptsSingleMethodPhrase(t *testing.T) {
+	for _, tc := range []struct{ name, want string }{
+		{"按八字看", "bazi"}, {"用紫微看看", "ziwei"}, {"使用奇门分析", "qimen"},
+		{"八字和紫微", ""}, {"按八字看奇门", ""}, {"不用八字看", ""}, {"八字不看", ""}, {"看", ""}, {"未知", ""},
+	} {
+		if got := methodDomain(tc.name, "ziwei"); got != tc.want {
+			t.Errorf("methodDomain(%q) = %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestTopicReviewRetainsVerificationInOriginalAnchor(t *testing.T) {
+	a := &boundPart{proposal: contracts.AnswerPart{Kind: "reading", ReadingScope: "topic", Question: "哪方面更合适", Anchor: "我先验证自己哪方面更合适"}}
+	item, _ := (&assignmentTurn{parts: []*boundPart{a}}).candidateItem(0, false)
+	if !strings.Contains(item.Question, a.proposal.Anchor) {
+		t.Fatalf("原问丢失: %q", item.Question)
+	}
+	item, _ = (&assignmentTurn{parts: []*boundPart{a, {proposal: contracts.AnswerPart{Kind: "synthesis"}}}}).candidateItem(0, false)
+	if item.Question != "哪方面更合适" {
+		t.Fatalf("其他分题的行动要求混入阅读: %q", item.Question)
+	}
+	a.proposal.Anchor = "请解释这个结构"
+	item, _ = (&assignmentTurn{parts: []*boundPart{a}}).candidateItem(0, false)
+	if item.Question != "哪方面更合适" {
+		t.Fatalf("无行动要求时修改了问题: %q", item.Question)
+	}
+}
 
 func TestAssignmentsBindSeparateOwnersAndYears(t *testing.T) {
 	s := state.NewSession("two")

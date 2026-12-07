@@ -15,7 +15,7 @@ import (
 )
 
 // runLifetimeDayunSynthesis 向全程大运模型传递已核实的本命结论及当轮去重后的古籍依据。
-func (e *Executor) runLifetimeDayunSynthesis(ctx context.Context, view *specialists.SessionView, chart baziCharterState, question string) (baziLifetimeDayunSynthesis, error) {
+func (e *Executor) runLifetimeDayunSynthesis(ctx context.Context, view *specialists.SessionView, chart baziCharterState, question string, feedback ...map[string]any) (baziLifetimeDayunSynthesis, error) {
 	natal, evidence := baziapplication.BuildNatalAssessmentAndEvidence(chart)
 	payload := map[string]any{
 		"input":            map[string]any{"dynamic_facts": buildDynamicFactsView(chart.Input), "fact_capsule": buildBaziFactCapsulePromptView(chart, true)},
@@ -23,6 +23,9 @@ func (e *Executor) runLifetimeDayunSynthesis(ctx context.Context, view *speciali
 		"runtime_catalog":  baziLifetimeRuntimeCatalogView(chart),
 		"evidence_bundle":  evidence,
 		"evidence_quality": chart.EvidenceQuality,
+	}
+	if len(feedback) > 0 {
+		payload["validation_feedback"] = feedback[0]
 	}
 	out, err := runBaziInnerAgentJSON[baziLifetimeDayunSynthesis](ctx, e.builder, baziLifetimeDayunSynthesisConfig(), view, buildBaziCharterPrompt("全程大运综合", question, payload))
 	if err != nil {

@@ -194,6 +194,9 @@ func buildPresentationPatternConclusion(state FinalReplyInput) string {
 	name := strings.TrimSpace(state.StaticSynthesis.PatternName)
 	route := strings.TrimSpace(state.StaticSynthesis.PatternRoute)
 	evaluation := strings.TrimSpace(state.StaticSynthesis.PatternEvaluation)
+	if evaluation == "暂不定评" && route != "" {
+		return "月令取格候选：" + name + "\n待比较的路线：" + route + "\n格局成败还不能确定。"
+	}
 	if name != "" && route != "" && evaluation != "" {
 		return "主格：" + name + "\n成局路线：" + route + "\n子平定性：" + evaluation
 	}
@@ -322,6 +325,9 @@ func buildPresentationTiaohouConclusion(state FinalReplyInput) string {
 // buildPatternEvidence projects deterministic pattern prerequisites instead
 // of replaying the model's free-text pattern verdict in a second section.
 func buildPresentationPatternEvidence(state FinalReplyInput) string {
+	if explanation := strings.TrimSpace(state.StaticSynthesis.PatternOutcome); explanation != "" {
+		return explanation
+	}
 	parts := []string{}
 	if state.Facts.MonthCommand != "" {
 		parts = append(parts, "月令为"+state.Facts.MonthCommand+"，取格须与透干、通根、承接和反证同看")

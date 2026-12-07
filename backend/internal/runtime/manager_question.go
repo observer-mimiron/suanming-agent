@@ -124,3 +124,51 @@ func (p ExecutionPlan) consultationQuestion(message string) string {
 	}
 	return message
 }
+
+// shouldClarifyBaziContinuation 判断用户是否在已交付的整盘解读后只说了“继续”。
+func shouldClarifyBaziContinuation(st *state.SessionState, route policy.ApprovedRoute, message string) bool {
+	switch strings.Trim(strings.TrimSpace(message), "。！!，,？?") {
+	case "继续", "继续啊", "接着说", "继续说", "接着讲":
+	default:
+		return false
+	}
+	if st == nil || st.Pending != nil || route.PendingAction == "cancel" ||
+		route.PrimaryDomain != "bazi" || len(route.SecondaryDomains) > 0 || len(route.AnswerParts) > 1 || len(st.Execution.Assignments) != 1 ||
+		!route.Gate.Admitted && route.Gate.Reason != "model_clarification" {
+		return false
+	}
+	// 只承接刚刚回答的整盘原问，不能拿一次更早的成功状态解释后来换过的话题。
+	lastTurn := len(st.RecentTurns) - 1
+	if lastTurn >= 0 && st.RecentTurns[lastTurn].Role == "user" && st.RecentTurns[lastTurn].Content == message {
+		lastTurn--
+	}
+	if lastTurn < 1 || st.RecentTurns[lastTurn].Role != "assistant" || st.RecentTurns[lastTurn-1].Role != "user" {
+		return false
+	}
+	overall := st.RecentTurns[lastTurn-1].Content
+	if !strings.Contains(overall, "整体") && !strings.Contains(overall, "完整") && !strings.Contains(overall, "全盘") && !strings.Contains(overall, "全面") {
+		return false
+	}
+	if len(route.Slots.Profile) > 0 && st.Clone().MergeProfile(route.Slots.Profile) {
+		return false
+	}
+	last := st.Execution.Assignments[0]
+	if last.Domain != "bazi" || last.State != "succeeded" || last.Delivery != "direct" || last.Coverage != "covered" ||
+		last.OwnerID == "" || st.ActiveFocus.ProfileRevisionID != last.OwnerID || len(st.ActiveFocus.SubjectIDs) != 1 || st.ActiveFocus.SubjectIDs[0] != last.SubjectID {
+		return false
+	}
+	if target := route.Slots.TargetSubject; target != "" {
+		label, ok := boundLabel(st, contracts.AnswerPart{Subjects: []string{target}})
+		if !ok || label != st.ActiveSubject().Display {
+			return false
+		}
+	}
+	if len(route.AnswerParts) == 1 {
+		p := route.AnswerParts[0]
+		label, ok := boundLabel(st, p)
+		if !ok || label != st.ActiveSubject().Display || p.Kind != "reading" || p.PeriodText != "" {
+			return false
+		}
+	}
+	return true
+}

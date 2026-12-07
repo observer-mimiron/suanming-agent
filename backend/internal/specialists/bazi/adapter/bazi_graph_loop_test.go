@@ -114,6 +114,7 @@ func TestReadingScopeHonorsExplicitQuestionBounds(t *testing.T) {
 		{"姐姐的财运和命盘", "full", "full", true},
 		{"妹妹与同学相处", "topic", "topic", true},
 		{"只看学业，不看大运", "full", "topic", false},
+		{"整体解读我的八字命盘（本命格局、五行取用、大运与当前流年）", "full", "full", false},
 		{"2027年学业", "full", "year", false},
 		{"不看2027年，只看学业", "topic", "topic", true},
 		{"我的财运怎么样", "", "topic", false},

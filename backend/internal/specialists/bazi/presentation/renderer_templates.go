@@ -50,6 +50,7 @@ func renderPresentationFullTemplate(state FinalReplyInput) string {
 	writeConclusion(&b, buildStrengthConclusion(state))
 	writeBullets(&b, []string{labeledBullet("扶抑依据", state.Facts.StrengthEvidence)})
 	if usage := strings.TrimSpace(state.Facts.UsageSummary); usage != "" {
+		writeConclusion(&b, "下列喜用忌仅是按日主强弱计算的扶抑候选，调候和格局取用需分别判断。")
 		writeBullets(&b, usageBullets(usage))
 	}
 

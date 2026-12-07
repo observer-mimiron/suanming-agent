@@ -58,10 +58,14 @@ func specialistSessionView(st *state.SessionState, plan ExecutionPlan, domain st
 		return &specialists.SessionView{QimenResult: st.QimenChartForCase(caseID)}
 	case "ziwei":
 		turns, summary := conversation()
+		period := ""
+		if scopeForRequirement(plan.Route, domain) != "none" {
+			period = "requested"
+		}
 		return &specialists.SessionView{
 			Subject:        st.Subject,
 			Profile:        st.Profile,
-			ZiWeiResult:    st.ZiWeiResult,
+			ZiWeiResult:    assignedZiweiChart(st.ZiWeiResult, period),
 			RecentTurns:    turns,
 			RunningSummary: summary,
 		}

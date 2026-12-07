@@ -130,17 +130,20 @@ func knownBaziFactRefs(state baziCharterState) map[string]struct{} {
 		"fact_capsule.official_visible": {}, "fact_capsule.official_hidden": {},
 		"fact_capsule.fire_present": {}, "fact_capsule.fire_visible": {}, "fact_capsule.fire_effective": {},
 		"fact_capsule.fire_effectiveness_known": {}, "fact_capsule.core_facts_ready": {},
-		"yongshen.balance_status": {}, "yongshen.balance_yong_shen": {}, "yongshen.conditional_yong_shen": {},
+		"yongshen.balance_yong_shen": {}, "yongshen.conditional_yong_shen": {},
 		"yongshen.day_master": {}, "yongshen.day_master_wuxing": {}, "yongshen.geju": {},
 		"yongshen.geju_basis": {}, "yongshen.geju_candidate": {}, "yongshen.geju_combination": {},
-		"yongshen.geju_detail": {}, "yongshen.geju_qing_zhuo": {}, "yongshen.geju_qing_zhuo_reason": {},
-		"yongshen.geju_status": {}, "yongshen.ji_shen": {}, "yongshen.official_visibility": {},
+
+		"yongshen.ji_shen": {}, "yongshen.official_visibility": {},
 		"yongshen.official_visibility.visible": {}, "yongshen.official_visibility.hidden": {},
-		"yongshen.season": {}, "yongshen.seasonal_tiaohou_hint": {}, "yongshen.shi_shen_power": {},
+		"yongshen.season": {}, "yongshen.shi_shen_power": {},
 		"yongshen.strength": {}, "yongshen.strength_evidence": {}, "yongshen.strength_method": {},
 		"yongshen.tiao_hou": {}, "yongshen.tiaohou_fire": {}, "yongshen.tiaohou_yong_shen": {}, "yongshen.xi_shen": {}, "yongshen.yong_shen": {},
 		"liunian.branch": {}, "liunian.current_dayun": {}, "liunian.gan_zhi": {}, "liunian.relations": {},
 		"liunian.shen_sha": {}, "liunian.shi_shen": {}, "liunian.stem": {}, "liunian.year": {},
+	}
+	if state.Input.Yongshen["chonghe"] != nil {
+		out["chart.chonghe"] = struct{}{}
 	}
 	for i := range DayunPeriods(state.Input.Dayun) {
 		for _, field := range []string{

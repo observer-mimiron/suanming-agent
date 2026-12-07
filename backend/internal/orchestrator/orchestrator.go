@@ -51,7 +51,7 @@ func (o *Orchestrator) SetSupervisor(sv RouteAdvisor) { o.supervisor = sv }
 //  2. 路由 + 执行：通过 supervisor 路由、策略门和领域执行器完成本轮处理。
 //  3. 记录轮次 + 上下文窗口维护。
 //  4. 跟踪摘要 + done 事件。
-func (o *Orchestrator) Run(ctx context.Context, sink EventSink, sessionID, message string) error {
+func (o *Orchestrator) Run(ctx context.Context, sink EventSink, sessionID, message string) (runErr error) {
 	unlock, err := acquireSessionLock(ctx, o.locker, sessionID)
 	if err != nil {
 		return err
@@ -63,6 +63,17 @@ func (o *Orchestrator) Run(ctx context.Context, sink EventSink, sessionID, messa
 
 	ctx, trace := o.tracer.StartTrace(ctx, "chat.turn")
 	defer trace.End()
+	defer func() {
+		if t := tracing.TraceFromContext(ctx); t != nil {
+			if runErr != nil && t.Delivery == nil {
+				trace.SetStatus("error")
+				if t.TurnType == "" {
+					t.TurnType = "request_error"
+				}
+			}
+			t.FinishLocalDelivery(t.TurnType)
+		}
+	}()
 
 	ctx, cancel := context.WithTimeout(ctx, 120*time.Second)
 	defer cancel()
@@ -88,7 +99,9 @@ func (o *Orchestrator) Run(ctx context.Context, sink EventSink, sessionID, messa
 
 	if o.supervisor == nil || o.runtime == nil {
 		err := fmt.Errorf("orchestrator: supervisor not configured")
+		trace.SetStatus("error")
 		emitRuntimeError(ctx, sink, err, "bootstrap")
+		o.emitTracePanels(ctx, sink, "request_error")
 		sink.Emit(ctx, Event{Type: "done", Data: map[string]any{}})
 		return err
 	}
@@ -128,6 +141,7 @@ func (o *Orchestrator) Run(ctx context.Context, sink EventSink, sessionID, messa
 			turnErr = fmt.Errorf("这轮对话没保存。下次请把原问题和补充资料一起发：%w", err)
 			trace.SetStatus("error")
 			_ = sink.Emit(ctx, Event{Type: "text", Data: map[string]any{"content": "这轮对话没保存。下次请把原问题和补充资料一起发。"}})
+			o.emitTracePanels(ctx, sink, "save_error")
 			_ = sink.Emit(ctx, Event{Type: "done", Data: map[string]any{}})
 			return turnErr
 		}
@@ -206,6 +220,7 @@ func emitRuntimeError(ctx context.Context, sink EventSink, err error, stage stri
 		return
 	}
 	data := appRuntime.RuntimeFailureEventData(ctx, err, stage)
+	tracing.SetTraceAttribute(ctx, "output.value", data["message"])
 	sink.Emit(ctx, Event{Type: "text", Data: map[string]any{"content": data["message"]}})
 }
 
@@ -221,6 +236,7 @@ func (o *Orchestrator) emitTracePanels(ctx context.Context, sink EventSink, turn
 	if t.TurnType == "" {
 		t.TurnType = turnType
 	}
+	t.FinishLocalDelivery(turnType)
 	inspection := t.BuildRunInspection()
 	sink.Emit(ctx, Event{Type: "component", Data: map[string]any{
 		"type":    "run-inspection",
@@ -232,6 +248,7 @@ func (o *Orchestrator) emitTracePanels(ctx context.Context, sink EventSink, turn
 func (o *Orchestrator) recordTurnAndMaintainContext(ctx context.Context, st *state.SessionState, userMsg, assistantMsg string) {
 	if userMsg != "" {
 		st.RecordTurn("user", userMsg)
+		st.RecentTurns[len(st.RecentTurns)-1].TraceID = tracing.TraceIDFromContext(ctx)
 	}
 	if assistantMsg != "" {
 		st.RecordTurn("assistant", assistantMsg)

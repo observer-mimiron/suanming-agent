@@ -123,7 +123,21 @@ func (t *assignmentTurn) dispatch(e *Executor) {
 		work.view = p.view.Clone()
 		go func() {
 			defer release()
-			err := e.runAssigned(t.workerCtx, &work)
+			attemptCtx := tracing.LocalTaskContext(t.workerCtx, work.status.ID, work.status.Attempt)
+			start := time.Now()
+			tracing.RecordTaskStep(attemptCtx, tracing.TaskStep{Stage: "dispatch", Result: "started"}, start)
+			err := e.runAssigned(attemptCtx, &work)
+			step := tracing.TaskStep{Stage: "dispatch", Result: "candidate"}
+			if err != nil {
+				step.Result, step.Class, step.Code = "failed", "execution", "specialist"
+				var failure *specialists.Failure
+				if errors.As(err, &failure) {
+					step.Class, step.Code = failure.Class, failure.Code
+				}
+			} else if work.status.State != "checking" {
+				step.Result, step.Class, step.Code = "failed", "candidate", work.status.Reason
+			}
+			tracing.RecordTaskStep(attemptCtx, step, start)
 			ch <- attemptResult{i, work, err}
 		}()
 	}
@@ -203,6 +217,9 @@ func (e *Executor) runAssigned(ctx context.Context, a *boundPart) error {
 	}
 	v.QuestionTime = a.plan.TurnContext.QuestionTime
 	req := specialists.Request{AssignmentID: a.status.ID, OwnerID: a.status.OwnerID, Period: a.status.Period, Domain: a.status.Domain, Role: specialists.RolePrimary, Session: v, UserMessage: a.plan.natalQuestion, BaziTopicOnly: a.status.Domain == "bazi" && a.status.Period == "" && a.plan.Route.PolicyHints.BaziTopicOnly, BaziReadingScope: a.proposal.ReadingScope}
+	if comparison := ziweiRevisionEvidence(a); comparison != "" {
+		req.UserMessage += "。已核实的资料更正对照：" + comparison
+	}
 	if a.background != "" {
 		req.UserMessage += "。用户描述的背景（仅在与本问题相关时参考）：" + a.background
 	}
@@ -220,7 +237,11 @@ func (e *Executor) runAssigned(ctx context.Context, a *boundPart) error {
 	}
 	if a.proposal.ReadingScope == "topic" && a.status.Period == "" {
 		// 专题任务只需可核对的一项判断，避免整盘或流年扩写混入其他任务。
-		req.UserMessage += "。本次仅回答这个专题：用一两句日常语言说明一种可能遇到的具体情况，再说明支持它的一处已提供的命盘依据与不确定条件。不要展开其他宫位或无关预测；盘面不足以支持判断就说明具体缺口，不要猜。"
+		if a.status.Domain == "ziwei" {
+			req.UserMessage += "。只回答用户的问题，用日常语言解释已提供盘面与有依据的传统取象。用户未描述现实经历时，不要编造具体行为、性格或他人的反应；方法资料不足以支持具体结论时，说明可确认的事实和缺口。"
+		} else {
+			req.UserMessage += "。本次仅回答这个专题：用一两句日常语言说明一种可能遇到的具体情况，再说明支持它的一处已提供的命盘依据与不确定条件。不要展开其他宫位或无关预测；盘面不足以支持判断就说明具体缺口，不要猜。"
+		}
 	}
 	var contradicted atomic.Bool
 	bound, ok := a.boundAsset()
@@ -275,6 +296,12 @@ func (e *Executor) runAssigned(ctx context.Context, a *boundPart) error {
 	if strings.TrimSpace(r.NormalizedSummary()) == "" {
 		a.retryOrFail("empty")
 		return nil
+	}
+	if a.status.Domain == "ziwei" {
+		original := r.NormalizedSummary()
+		if corrected := correctZiweiBirthTimeClaim(a.plan, a.view, original); corrected != original {
+			r.Summary = corrected
+		}
 	}
 	a.candidate = r
 	a.status.State = "checking"

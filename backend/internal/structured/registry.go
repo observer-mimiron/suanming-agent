@@ -10,6 +10,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"reflect"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -24,7 +26,7 @@ var registry = struct {
 const draft07SchemaURI = "http://json-schema.org/draft-07/schema#"
 
 // Error 表示 JSON 外形、Schema 或严格 DTO 解码失败。
-type Error struct{ Schema, Detail string }
+type Error struct{ Schema, Detail, Field string }
 
 func (e *Error) Error() string { return fmt.Sprintf("schema_error[%s]: %s", e.Schema, e.Detail) }
 
@@ -132,7 +134,15 @@ func Decode(name, raw string, target any) error {
 		for _, issue := range result.Errors() {
 			details = append(details, issue.String())
 		}
-		return &Error{Schema: name, Detail: strings.Join(details, "; ")}
+		// 仅从注册合同提取失败路径。额外属性的名字由模型控制，不能进入诊断。
+		issue := result.Errors()[0]
+		path := issue.Field()
+		if issue.Type() == "required" {
+			if name, ok := issue.Details()["property"].(string); ok {
+				path += "." + name
+			}
+		}
+		return &Error{Schema: name, Detail: strings.Join(details, "; "), Field: knownDTOPath(reflect.TypeOf(target), path)}
 	}
 	decoder := json.NewDecoder(bytes.NewBufferString(raw))
 	decoder.DisallowUnknownFields()
@@ -156,4 +166,46 @@ func schema(name string) ([]byte, error) {
 		return nil, fmt.Errorf("unregistered schema %q", name)
 	}
 	return schema, nil
+}
+
+// knownDTOPath 只沿 DTO 的 JSON 字段和数组下标读取合同路径，拒绝模型自定义键。
+func knownDTOPath(t reflect.Type, path string) string {
+	var known []string
+	for _, key := range strings.Split(path, ".") {
+		if key == "(root)" {
+			continue
+		}
+		for t != nil && t.Kind() == reflect.Pointer {
+			t = t.Elem()
+		}
+		if t == nil {
+			break
+		}
+		if t.Kind() == reflect.Slice || t.Kind() == reflect.Array {
+			if _, err := strconv.ParseUint(key, 10, 31); err != nil {
+				break
+			}
+			known = append(known, key)
+			t = t.Elem()
+			continue
+		}
+		if t.Kind() != reflect.Struct {
+			break
+		}
+		var next reflect.Type
+		for i := 0; i < t.NumField(); i++ {
+			f := t.Field(i)
+			name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
+			if name == key && name != "" && name != "-" {
+				next = f.Type
+				break
+			}
+		}
+		if next == nil {
+			break
+		}
+		known = append(known, key)
+		t = next
+	}
+	return strings.Join(known, ".")
 }

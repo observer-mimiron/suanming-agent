@@ -59,7 +59,7 @@
             :class="brightnessClass(star.brightness)"
           >
             <strong>{{ star.name }}</strong>
-            <em v-if="star.brightness">{{ star.brightness }}</em>
+            <em v-if="star.brightness">{{ star.brightness === '不' ? '亮度不' : star.brightness }}</em>
             <i v-if="star.mutagen" :class="['zw-mutagen', mutagenClass(star.mutagen)]">
               {{ mutagenShort(star.mutagen) }}
             </i>
@@ -240,7 +240,7 @@ function starsText(stars: any[]): string {
   if (!stars?.length) return '—'
   return stars
     .map((star) => {
-      const marks = [star.brightness, star.mutagen].filter(Boolean)
+      const marks = [star.brightness === '不' ? '亮度不' : star.brightness, star.mutagen].filter(Boolean)
       return star.name + (marks.length ? '（' + marks.join('，') + '）' : '')
     })
     .join('、')

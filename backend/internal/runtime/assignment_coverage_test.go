@@ -7,7 +7,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/observer-mimiron/suanming-agent/internal/contracts"
 	"github.com/observer-mimiron/suanming-agent/internal/intent"
+	"github.com/observer-mimiron/suanming-agent/internal/policy"
 	"github.com/observer-mimiron/suanming-agent/internal/specialists"
 )
 
@@ -309,5 +311,152 @@ func TestPartialZiweiReadingIncludesBothAskedPalaces(t *testing.T) {
 	out, st, _ := runDelivery(t, e, assignedRoute(reading("紫微", "重新看命宫和身宫")))
 	if !st.HasZiWeiResult() || len(st.ActiveInterpretation("ziwei")) != 0 || !strings.Contains(out, "命宫在") || !strings.Contains(out, "身宫在") || !strings.Contains(out, "进一步的解读暂未核实") || st.Execution.Assignments[0].State == "succeeded" {
 		t.Fatalf("须分别交付已核实的两处宫位和解释缺口：%s %+v", out, st.Execution.Assignments)
+	}
+}
+
+func TestPartialQimenReadingPublishesBoundChartWithoutApprovingInterpretation(t *testing.T) {
+	m := &reviewFixture{mark: func(_ reviewItem, _ int, mark *reviewMark) { mark.Status = "unknown" }}
+	e := deliveryExecutor(t, m, func(_ context.Context, r specialists.Request) (specialists.Result, error) {
+		return specialists.Result{Domain: r.Domain, Summary: "不能核实的事件解释。"}, nil
+	})
+	route := assignedRoute(reading("奇门", "活动方案能否通过"))
+	route.PrimaryDomain = "qimen"
+	out, st, events := runDelivery(t, e, route)
+	if len(st.Execution.Assignments) != 1 || st.Execution.Assignments[0].State != "partial" {
+		t.Fatalf("unexpected assignment: %+v", st.Execution.Assignments)
+	}
+	caseID := st.Execution.Assignments[0].OwnerID
+	chart := st.QimenChartForCase(caseID)
+	if len(chart) == 0 || stringValue(chart["case_id"]) != caseID || !strings.Contains(out, "值符") || !strings.Contains(out, "值使") || !strings.Contains(out, "暂未核实盘面如何支持") || strings.Contains(out, "不能核实的事件解释") {
+		t.Fatalf("chart=%v output=%q", chart, out)
+	}
+	for _, event := range events {
+		if strings.Contains(fmt.Sprint(event.Data), "qimen-chart") {
+			return
+		}
+	}
+	t.Fatalf("未公开匹配的奇门盘：%+v", events)
+}
+
+func TestQimenRevisionUsesOriginalAndRemainsSubjectToReview(t *testing.T) {
+	const original = "审核一定通过。"
+	const revised = "开门提示可关注审批流程，结果仍要看实际反馈。可以先确认收件要求。"
+	m := &reviewFixture{
+		mark: func(item reviewItem, n int, mark *reviewMark) {
+			if n == 1 {
+				mark.Status, mark.Issue, mark.Quote = "missing", "不能断定结果", original
+			} else {
+				mark.Status, mark.Quote = "covered", revised
+				mark.Evidence = map[string]string{"original": original}
+			}
+		},
+		draft: func(item reviewItem) string {
+			if item.Sources["original"] != original || item.Issue == "" || item.Facts["问事盘"] == "" {
+				t.Fatalf("修订输入缺少来源：%+v", item)
+			}
+			return revised
+		},
+	}
+	e := deliveryExecutor(t, m, func(_ context.Context, r specialists.Request) (specialists.Result, error) {
+		return specialists.Result{Domain: r.Domain, Summary: original}, nil
+	})
+	route := assignedRoute(reading("奇门", "活动方案能否通过"))
+	route.PrimaryDomain = "qimen"
+	out, st, _ := runDelivery(t, e, route)
+	if out != revised || m.reviews != 2 || m.drafts != 1 || st.Execution.Assignments[0].State != "succeeded" {
+		t.Fatalf("output=%q reviews=%d drafts=%d status=%+v", out, m.reviews, m.drafts, st.Execution.Assignments)
+	}
+}
+
+func TestScalarQimenEventReceivesSameReview(t *testing.T) {
+	m := &reviewFixture{mark: func(_ reviewItem, _ int, mark *reviewMark) { mark.Status = "unknown" }}
+	e := deliveryExecutor(t, m, func(_ context.Context, r specialists.Request) (specialists.Result, error) {
+		return specialists.Result{Domain: r.Domain, Summary: "未经核验的判断。"}, nil
+	})
+	route := policy.ApprovedRoute{
+		PrimaryDomain: "qimen", ConversationIntent: "consult", TaskIntent: "interpret_chart",
+		ConsultationKind: contracts.ConsultationKindEventQuestion,
+		Gate:             contracts.GateContract{Admitted: true, ExecutionMode: "execute"},
+	}
+	out, st, _ := runDelivery(t, e, route)
+	if m.reviews == 0 || len(st.Execution.Assignments) != 1 || st.Execution.Assignments[0].State != "partial" || strings.Contains(out, "未经核验的判断") {
+		t.Fatalf("reviews=%d assignments=%+v output=%q", m.reviews, st.Execution.Assignments, out)
+	}
+}
+
+func TestFullReadingRevisesSameSourceAndChecksSecondDraft(t *testing.T) {
+	const original = "## 总览结论\n日主有根，也有泄耗。"
+	const first = "这盘只有扶助。"
+	const corrected = "这盘同时见扶助和泄耗，无法只按一方来判断。"
+	m := &reviewFixture{draft: func(i reviewItem) string {
+		if i.Sources["original"] != original {
+			t.Fatal("修订没有保留最初的专家稿")
+		}
+		if i.Issue == "" {
+			return first
+		}
+		return corrected
+	}, mark: func(i reviewItem, n int, m *reviewMark) {
+		if n == 1 {
+			m.Status, m.Issue = "missing", "原稿同时说明了泄耗"
+			return
+		}
+		m.Evidence["盘面"] = i.Facts["日主"]
+	}}
+	n := 0
+	e := deliveryExecutor(t, m, func(_ context.Context, r specialists.Request) (specialists.Result, error) {
+		n++
+		return specialists.Result{Domain: r.Domain, Summary: original, EvidenceSummary: "扶抑须比较扶助与泄耗。"}, nil
+	})
+	part := reading("八字", "整体看看命盘")
+	part.ReadingScope = "full"
+	out, st, _ := runDelivery(t, e, assignedRoute(part))
+	if n != 1 || m.reviews != 2 || out != corrected || st.Execution.Assignments[0].State != "succeeded" {
+		t.Fatalf("专家 %d、审核 %d、结果 %s", n, m.reviews, out)
+	}
+}
+
+func TestFullReadingMayUseOnlyYearsFromBoundChartAndDraft(t *testing.T) {
+	item := reviewItem{Kind: "reading", Method: "bazi", Sources: map[string]string{"original": "目前尚未起运。"}, Facts: map[string]string{"起运日期": "2029年3月31日", "本轮流年": "2026年"}}
+	for _, tc := range []struct {
+		year string
+		ok   bool
+	}{{"2029", true}, {"2026", true}, {"2028", false}} {
+		item.Candidate = tc.year + "年的盘面可以核对。"
+		m := reviewMark{Status: "covered", Quote: item.Candidate, Evidence: map[string]string{"original": "尚未起运"}}
+		if got := supported(item, m); got != tc.ok {
+			t.Errorf("year %s: %v", tc.year, got)
+		}
+	}
+}
+
+func TestRejectedFullReadingKeepsComputedStrengthWithPartialStatus(t *testing.T) {
+	m := &reviewFixture{mark: func(_ reviewItem, _ int, mark *reviewMark) { mark.Status = "missing" }}
+	e := deliveryExecutor(t, m, func(_ context.Context, r specialists.Request) (specialists.Result, error) {
+		return specialists.Result{Domain: r.Domain, Summary: "尚无依据的完整解读。"}, nil
+	})
+	p := reading("八字", "整体看看")
+	p.ReadingScope = "full"
+	out, st, _ := runDelivery(t, e, assignedRoute(p))
+	if !strings.Contains(out, "扶身合计") || !strings.Contains(out, "格局成败和岁运解释还未核实") || st.Execution.Assignments[0].State != "partial" {
+		t.Fatalf("unexpected delivery: %s, %+v", out, st.Execution.Assignments)
+	}
+}
+
+func TestMissingOriginalQuoteMustBeConfirmedFromSameExpertDraft(t *testing.T) {
+	item := reviewItem{Kind: "reading", Method: "bazi", Candidate: "两边力量接近。", Facts: map[string]string{"日主": "日主戊土"}, MethodEvidence: "比较扶助与泄耗。", Sources: map[string]string{"original": "## 强弱判断\n此盘扶、泄接近。\n格局未定。"}}
+	for _, tc := range []struct {
+		raw, status string
+		want        bool
+	}{{`{"line":1}`, "covered", true}, {`{"line":0}`, "covered", false}, {`{"line":3}`, "covered", false}, {`{"line":1}`, "missing", false}} {
+		reality := false
+		m := reviewMark{Status: tc.status, RealityClaim: &reality, Quote: item.Candidate, Evidence: map[string]string{"盘面": "日主戊土", "方法": item.MethodEvidence}}
+		confirmOriginalQuote(t.Context(), &Executor{flashChat: consultationFixture{raw: tc.raw}}, item, &m)
+		if got := supported(item, m); got != tc.want {
+			t.Fatalf("reply %s, initial %s: got %v", tc.raw, tc.status, got)
+		}
+		if tc.want && m.Evidence["original"] != "此盘扶、泄接近。" {
+			t.Fatal(m.Evidence)
+		}
 	}
 }

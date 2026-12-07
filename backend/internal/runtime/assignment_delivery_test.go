@@ -29,6 +29,80 @@ type reviewFixture struct {
 	draft           func(reviewItem) string
 }
 
+type consultationFixture struct{ raw string }
+
+type consultationRetryFixture struct{ calls int }
+
+func (f *consultationRetryFixture) Generate(context.Context, string, []llm.Message) (string, llm.TokenUsage, error) {
+	f.calls++
+	if f.calls == 1 {
+		return `{"finding":"结构说明。","application":"可验证交接。","action":"先试做清单。"}`, llm.TokenUsage{}, nil
+	}
+	return `{"finding":"结构说明。","application":"可验证交接。","action":"先试做清单。","observation":"看同事能否照着交接。"}`, llm.TokenUsage{}, nil
+}
+
+func (f *consultationRetryFixture) Stream(context.Context, string, []llm.Message, func(string)) error {
+	return errors.New("unexpected stream")
+}
+
+func (f consultationFixture) Generate(context.Context, string, []llm.Message) (string, llm.TokenUsage, error) {
+	return f.raw, llm.TokenUsage{}, nil
+}
+
+func (f consultationFixture) Stream(context.Context, string, []llm.Message, func(string)) error {
+	return errors.New("unexpected stream")
+}
+
+func TestConsultationDraftRequiresActionAndObservationForVerification(t *testing.T) {
+	item := reviewItem{Question: "我先验证自己哪方面更合适？"}
+	for _, tc := range []struct {
+		raw  string
+		want bool
+	}{
+		{`{"finding":"结构说明。","application":"可验证交接。","action":"先试做清单。","observation":"看同事能否照着交接。"}`, true},
+		{`{"finding":"结构说明。","application":"可验证交接。","action":"先试做清单。"}`, false},
+		{`{"finding":"结构说明。","application":"可验证交接。","observation":"看反馈。"}`, false},
+	} {
+		e := &Executor{flashChat: consultationFixture{raw: tc.raw}}
+		if got := consultationDraft(context.Background(), e, item); (got != "") != tc.want {
+			t.Errorf("draft = %q, want present = %v", got, tc.want)
+		}
+	}
+	retry := &consultationRetryFixture{}
+	if got := consultationDraft(context.Background(), &Executor{flashChat: retry}, item); got == "" || retry.calls != 2 {
+		t.Fatalf("缺少观察结果后未完成有界重试: %q, calls=%d", got, retry.calls)
+	}
+	e := &Executor{flashChat: consultationFixture{raw: `{"finding":"结构说明。","application":"含义说明。","action":"不应输出的动作。","observation":"不应输出的观察。"}`}}
+	for _, question := range []string{"这项结构怎么理解？", "只解释含义，不要验证。"} {
+		got := consultationDraft(context.Background(), e, reviewItem{Question: question})
+		if strings.Contains(got, "不应输出") || got == "" {
+			t.Errorf("%q draft = %q", question, got)
+		}
+	}
+}
+
+func TestConsultationDraftGroundsRoleChangeInQuestion(t *testing.T) {
+	question := "我做客服，想转岗做程序员，怎么验证自己适不适合？"
+	for _, tc := range []struct {
+		raw  string
+		want bool
+	}{
+		{`{"finding":"结构说明。","application":"先验证。","action":"试着写一个小程序。","observation":"看能否独立排查错误。","source_role":"客服","target_role":"程序员","target_duty":"编写和排查程序"}`, true},
+		{`{"finding":"结构说明。","application":"先验证。","action":"试着写一个小程序。","observation":"看能否独立排查错误。","source_role":"销售","target_role":"程序员","target_duty":"编写和排查程序"}`, false},
+		{`{"finding":"结构说明。","application":"先验证。","action":"试着写一个小程序。","observation":"看能否独立排查错误。","source_role":"客服","target_role":"项目经理","target_duty":"编写和排查程序"}`, false},
+		{`{"finding":"结构说明。","application":"先验证。","action":"试着写一个小程序。","observation":"看能否独立排查错误。","target_role":"程序员"}`, false},
+	} {
+		e := &Executor{flashChat: consultationFixture{raw: tc.raw}}
+		if got := consultationDraft(context.Background(), e, reviewItem{Question: question}); (got != "") != tc.want {
+			t.Errorf("draft = %q, want present = %v", got, tc.want)
+		}
+	}
+	reverse := consultationFixture{raw: `{"finding":"结构说明。","application":"先验证。","action":"试做一周客户接待。","observation":"看能否按要求处理咨询。","source_role":"主管","target_role":"客服","target_duty":"处理客户咨询"}`}
+	if got := consultationDraft(context.Background(), &Executor{flashChat: reverse}, reviewItem{Question: "我现在是主管，想转岗做客服，先验证什么？"}); got == "" {
+		t.Fatal("换回执行岗位时丢失验证动作")
+	}
+}
+
 // arrayEvidenceFixture 回放模型将 evidence 返回为 source/text 数组的格式。
 type arrayEvidenceFixture struct{ reviewFixture }
 
@@ -58,7 +132,7 @@ func (f *reviewFixture) Stream(context.Context, string, []llm.Message, func(stri
 }
 func (f *reviewFixture) Generate(_ context.Context, p string, msgs []llm.Message) (string, llm.TokenUsage, error) {
 	var usage llm.TokenUsage
-	if p == draftPartsPrompt {
+	if p == draftPartsPrompt || p == fullReadingDraftPrompt || p == qimenRevisionPrompt {
 		f.drafts++
 		var item reviewItem
 		if err := json.Unmarshal([]byte(msgs[0].Content), &item); err != nil {

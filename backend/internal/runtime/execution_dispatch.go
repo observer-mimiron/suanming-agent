@@ -147,6 +147,15 @@ func (e *Executor) dispatchExecutionSteps(ctx context.Context, sink EventSink, s
 
 	outcomes := make([]executionStepOutcome, len(steps))
 	question := plan.consultationQuestion(message)
+	if plan.TurnContext.Source == "prior_case" {
+		for _, item := range st.Cases {
+			if item.ID == plan.TurnContext.CaseID && item.Question != "" {
+				// 专家只接收当前问事盘，不读取完整会话；补入同一事件原问以解释追问的指代。
+				question = "原问事：" + item.Question + "。本轮追问时间：" + plan.TurnContext.TargetAt + "。本轮追问：" + message
+				break
+			}
+		}
+	}
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 

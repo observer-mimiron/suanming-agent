@@ -65,14 +65,18 @@ func validateStaticPatternFields(state baziCharterState, judgment baziStructured
 	if combination == "" {
 		return nil
 	}
-	for _, part := range strings.FieldsFunc(combination, func(r rune) bool {
-		return r == '；' || r == ';' || r == '，' || r == ',' || r == '\n'
-	}) {
-		if normalizePatternCandidateName(part) == route {
+	var allowed []string
+	for _, item := range patternCandidates(state.Input.Yongshen) {
+		if item["origin"] != "combination" {
+			continue
+		}
+		name := stringValue(item["name"])
+		if name == route {
 			return nil
 		}
+		allowed = append(allowed, name)
 	}
-	return baziViolationError(baziViolationFactConflict, "static.pattern_route", "", "pattern route is outside deterministic chart candidates", []string{"yongshen.geju_combination"}, nil)
+	return baziViolationError(baziViolationFactConflict, "static.pattern_route", "", "pattern_route 只能逐字选择本盘的组合路线："+strings.Join(allowed, "、"), []string{judgment.PatternRoute}, allowed)
 }
 
 // NormalizeStaticClaims 校验四个静态裁断槽位齐全且唯一，并返回固定业务顺序。

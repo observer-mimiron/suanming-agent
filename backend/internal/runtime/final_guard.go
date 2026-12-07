@@ -73,6 +73,7 @@ func guardFinalAnswerWithPlan(ctx context.Context, plan ExecutionPlan, st *state
 		annotateRuntimeFailureTrace(ctx, failure)
 		return "guardrail_blocked", failure.Message
 	}
+	finalText = correctZiweiBirthTimeClaim(plan, st, finalText)
 	finalText = applySafetyProfile(plan.SafetyProfile, finalText)
 
 	sp.SetAttribute("guardrail_result", "passed")

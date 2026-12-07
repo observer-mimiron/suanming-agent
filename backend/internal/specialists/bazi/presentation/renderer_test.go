@@ -84,6 +84,18 @@ func TestPresentationUsesGejuConclusionAndEvidence(t *testing.T) {
 	}
 }
 
+func TestUnresolvedPatternShowsCandidateAndReason(t *testing.T) {
+	output := RenderFinalReply(FinalReplyInput{StaticSynthesis: StaticSynthesis{PatternName: "偏财格", PatternRoute: "杀印相生", PatternEvaluation: "暂不定评", PatternOutcome: "七杀藏支、印透干，仍须核对两者能否承接。"}})
+	for _, text := range []string{"待比较的路线：杀印相生", "格局成败还不能确定", "七杀藏支、印透干"} {
+		if !strings.Contains(output, text) {
+			t.Fatal(output)
+		}
+	}
+	if strings.Contains(output, "成局路线：杀印相生") {
+		t.Fatal(output)
+	}
+}
+
 func TestPresentationShowsUsageSummaryBelowStrength(t *testing.T) {
 	output := RenderFinalReply(FinalReplyInput{
 		Facts: ChartFacts{UsageSummary: "喜神：木；用神：火；忌神：金、水"},

@@ -22,6 +22,7 @@ type NatalFacts struct {
 	Palaces           []PalaceFact
 	SoulBranch        string
 	YearPillar        string
+	TimePillar        string
 	FiveElementsClass string
 }
 
@@ -37,8 +38,10 @@ func ReadNatalFacts(chart map[string]any) NatalFacts {
 	switch pillars := chart["four_pillars"].(type) {
 	case map[string]string:
 		facts.YearPillar = pillars["年柱"]
+		facts.TimePillar = pillars["时柱"]
 	case map[string]any:
 		facts.YearPillar, _ = pillars["年柱"].(string)
+		facts.TimePillar, _ = pillars["时柱"].(string)
 	}
 
 	// 新工具使用带类型的星曜切片，存盘重读后变成 map。只解码本命十二宫，
@@ -99,7 +102,12 @@ func natalStarList(raw json.RawMessage, major bool) (string, string) {
 			return "", ""
 		}
 		names = append(names, star.Name)
-		state := strings.Trim(strings.Join([]string{star.Brightness, star.Mutagen}, "、"), "、")
+		brightness := star.Brightness
+		// “不”是星曜亮度，与后面的化权等连写时容易被读成否定，输入中明确标出字段名。
+		if brightness == "不" {
+			brightness = "亮度不"
+		}
+		state := strings.Trim(strings.Join([]string{brightness, star.Mutagen}, "、"), "、")
 		if state != "" {
 			details = append(details, star.Name+"（"+state+"）")
 		} else if !major {

@@ -11,7 +11,8 @@ var timeChoice = regexp.MustCompile(`择时|择日|吉时|几[点时]|什么时�
 var clockTime = regexp.MustCompile(`[子丑寅卯辰巳午未申酉戌亥]时|[0-9]{1,2}[:：][0-9]{2}|[0-9]{1,2}\s*[点时]|[一二三四五六七八九十两]+(?:时|点钟|点半|点整)`)
 var chineseHour = regexp.MustCompile(`[一二三四五六七八九十两]+点`)
 var namedPeriod = regexp.MustCompile(`今天|今日|明天|明日|后天|上午|中午|下午|傍晚|晚上|清晨|午后|早上|今晚|周[一二三四五六日天]`)
-var timeAssessment = regexp.MustCompile(`合适|适合|适宜|可行|妥当|是否宜|为宜|不宜|好吗|好不好|更好|最好|最佳|选哪个|选哪段|吉凶|可否|能否|可以吗|行吗|行不行|要不要|怎么样|还是|有利`)
+var timeAlternative = regexp.MustCompile(`还是|或者|或`)
+var timeAssessment = regexp.MustCompile(`合适|适合|适宜|可行|妥当|是否宜|为宜|不宜|好吗|好不好|更好|最好|最佳|选哪个|选哪段|吉凶|可以吗|行吗|行不行`)
 var recommendedPeriod = regexp.MustCompile(`为宜|首选|最佳|最有利|更合适|更吉|更好|更有利|优于|胜过|比.{1,8}(?:好|吉|宜)|宜在|适宜在|推荐在|建议在|优先选`)
 var dutyClaim = regexp.MustCompile(`值[符使星门]|当值|轮值|执值|主值`)
 var readingSentences = regexp.MustCompile(`[^\n。！？；]+[。！？；]?|[\n。！？；]`)
@@ -22,6 +23,15 @@ func SingleChartTimingQuestion(question string) bool {
 	if timeChoice.MatchString(question) {
 		return true
 	}
+	if separator := timeAlternative.FindStringIndex(question); separator != nil {
+		before, after := question[:separator[0]], question[separator[1]:]
+		if (clockTime.MatchString(before) || chineseHour.MatchString(before) || namedPeriod.MatchString(before)) &&
+			(clockTime.MatchString(after) || chineseHour.MatchString(after) || namedPeriod.MatchString(after)) {
+			return true
+		}
+	}
+	// “明天提交的方案能否通过”是在问事件结果，时间只是事件背景。
+	// 只有明确询问时段是否适宜或比较时间，才走单盘择时限制。
 	return (clockTime.MatchString(question) || chineseHour.MatchString(question) || namedPeriod.MatchString(question)) && timeAssessment.MatchString(question)
 }
 
@@ -32,7 +42,12 @@ func SingleChartSummary(chart map[string]any, question, reading string) string {
 	star, starPalace := stringValue(chart["value_star"]), stringValue(chart["duty_star_palace"])
 	door, doorPalace := stringValue(chart["value_door"]), stringValue(chart["duty_door_palace"])
 	if star != "" && starPalace != "" {
-		parts = append(parts, "值符天"+strings.TrimSuffix(strings.TrimPrefix(star, "天"), "星")+"星落"+strings.TrimSuffix(starPalace, "宫")+"宫。")
+		name := strings.TrimSuffix(strings.TrimPrefix(star, "天"), "星")
+		if name == "禽" && stringValue(chart["pan_schema"]) == "rotating_8" {
+			parts = append(parts, "值符天禽星寄于"+strings.TrimSuffix(starPalace, "宫")+"宫，与该宫所列星曜并存。")
+		} else {
+			parts = append(parts, "值符天"+name+"星落"+strings.TrimSuffix(starPalace, "宫")+"宫。")
+		}
 	}
 	if door != "" && doorPalace != "" {
 		parts = append(parts, "值使"+strings.TrimSuffix(door, "门")+"门落"+strings.TrimSuffix(doorPalace, "宫")+"宫。")

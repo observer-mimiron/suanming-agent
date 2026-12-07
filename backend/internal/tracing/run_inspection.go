@@ -15,14 +15,15 @@ import (
 // attributes so the chat UI can diagnose execution without leaking raw prompts,
 // full user input, or long model outputs.
 type RunInspection struct {
-	TraceID     string          `json:"trace_id"`
-	SessionID   string          `json:"session_id"`
-	Status      string          `json:"status"`
-	TurnType    string          `json:"turn_type"`
-	TotalMs     int64           `json:"total_ms"`
-	Summary     RunSummary      `json:"summary"`
-	Diagnostics []RunDiagnostic `json:"diagnostics"`
-	Spans       []RunSpan       `json:"spans"`
+	Delivery    *DeliveryDiagnosis `json:"delivery,omitempty"`
+	TraceID     string             `json:"trace_id"`
+	SessionID   string             `json:"session_id"`
+	Status      string             `json:"status"`
+	TurnType    string             `json:"turn_type"`
+	TotalMs     int64              `json:"total_ms"`
+	Summary     RunSummary         `json:"summary"`
+	Diagnostics []RunDiagnostic    `json:"diagnostics"`
+	Spans       []RunSpan          `json:"spans"`
 }
 
 // RunSummary contains the high-signal route/runtime facts shown in the
@@ -182,6 +183,7 @@ func (t *TurnTrace) BuildRunInspection() RunInspection {
 		diagnostics = []RunDiagnostic{}
 	}
 	return RunInspection{
+		Delivery:    t.Delivery,
 		TraceID:     t.TraceID,
 		SessionID:   t.SessionID,
 		Status:      normalizeStatus(t.Status),

@@ -108,3 +108,21 @@ func TestNatalProjectionShowsRecordedStarDetails(t *testing.T) {
 		}
 	}
 }
+
+func TestNatalProjectionDistinguishesDimBrightnessFromNegatedTransformation(t *testing.T) {
+	for _, tc := range []struct {
+		name, brightness, mutagen, want string
+	}{
+		{"真实盘的亮度与化权", "不", "化权", "太阴（亮度不、化权）"},
+		{"其他亮度与化权", "旺", "化权", "太阴（旺、化权）"},
+		{"仅亮度", "不", "", "太阴（亮度不）"},
+		{"仅化权", "", "化权", "太阴（化权）"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			chart := map[string]any{"palaces": []any{map[string]any{"name": "夫妻", "is_body_palace": true, "major_stars": []any{map[string]any{"name": "太阳", "brightness": "得"}, map[string]any{"name": "太阴", "brightness": tc.brightness, "mutagen": tc.mutagen}}}}}
+			if got := BuildDataBlock(chart); !strings.Contains(got, tc.want) {
+				t.Fatalf("亮度与四化应区分：%s", got)
+			}
+		})
+	}
+}

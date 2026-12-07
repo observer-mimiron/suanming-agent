@@ -396,6 +396,9 @@ func (e *Executor) runAssignments(ctx context.Context, sink EventSink, st *state
 	at, _ := parseTurnTime(turn.QuestionTime)
 	staged := st.Clone()
 	t := prepareAssignedTurn(staged, r, msg, at)
+	for _, a := range t.parts {
+		tracing.BindLocalTask(ctx, a.status, a.proposal.Kind, a.proposal.Question, a.label)
+	}
 	if r.NeedsClarification && !t.resumed {
 		hasMissing := false
 		for _, a := range t.parts {
@@ -469,7 +472,7 @@ func (t *assignmentTurn) deliver(ctx context.Context, e *Executor, sink EventSin
 	// 先核验最终文本。缺口正文如果已经交付真实盘面字段，持久化其依据，使下轮能按同一资料版本读回。
 	t.finalizeDeliveryParts(ctx, e)
 	for _, a := range t.parts {
-		quotedOnly := a.quotedNatalChart && a.status.State == "partial"
+		quotedOnly := a.quotedChart && a.status.State == "partial"
 		if !quotedOnly && (!a.readyToCommit || a.status.State != "succeeded") {
 			continue
 		}
@@ -483,6 +486,13 @@ func (t *assignmentTurn) deliver(ctx context.Context, e *Executor, sink EventSin
 			continue
 		}
 		if quotedOnly {
+			if a.status.Domain == "qimen" {
+				charts = append(charts, struct {
+					domain string
+					asset  state.DomainAsset
+					part   *boundPart
+				}{a.status.Domain, asset, a})
+			}
 			continue
 		}
 		charts = append(charts, struct {
@@ -545,6 +555,8 @@ func (t *assignmentTurn) deliver(ctx context.Context, e *Executor, sink EventSin
 			if a.proposal.Kind == "reading" {
 				a.status.Delivery = "direct"
 			}
+		} else if a.quotedChart && a.status.State == "partial" {
+			tracing.RecordTaskStep(tracing.LocalTaskContext(ctx, a.status.ID, a.status.Attempt), tracing.TaskStep{Stage: "delivery", Result: "facts"}, time.Time{})
 		} else if a.status.State == "blocked" || a.status.State == "failed" {
 			a.status.Coverage = "missing"
 		}
@@ -558,7 +570,7 @@ func (t *assignmentTurn) deliver(ctx context.Context, e *Executor, sink EventSin
 		kind = "clarification"
 	}
 	for _, c := range charts {
-		if kind == "clarification" || c.part.status.State != "succeeded" {
+		if kind == "clarification" || c.part.status.State != "succeeded" && !(c.domain == "qimen" && c.part.status.State == "partial" && c.part.quotedChart) {
 			continue
 		}
 		if err := ctx.Err(); err != nil {

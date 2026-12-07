@@ -52,4 +52,17 @@ describe('QimenChart', () => {
     expect(markdown).toContain('- 符号体系：eight_gate_eight_god')
     expect(markdown).toContain('- 异常警告：盘式合同异常：rotating_8 payload 出现“中门”、“太常”')
   })
+
+  it('shows and copies the hosted Tianqin star at the duty palace', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    const data: QimenChartPayload = {
+      pan_schema: 'rotating_8', value_star: '禽', duty_star_palace: '艮',
+      cells: [{ palace: '艮', star: '芮' }, { palace: '中', star: '禽' }],
+    }
+    const wrapper = mount(QimenChart, { props: { data } })
+    expect(wrapper.findAll('.qm-star-token').some(token => token.text().includes('芮 / 禽（寄）'))).toBe(true)
+    await wrapper.get('.qm-copy-btn').trigger('click')
+    expect(writeText.mock.calls[0][0]).toContain('- 星：芮 / 禽（寄）')
+  })
 })

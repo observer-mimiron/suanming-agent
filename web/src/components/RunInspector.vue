@@ -1,3 +1,4 @@
+<!-- 本组件展示本地回合诊断并复制同一投影。交付与请求结果由后端记录。 -->
 <template>
   <div v-if="hasInspector" class="run-inspector" :class="'status-' + normalizedStatus">
     <button class="inspector-header" type="button" @click="expanded = !expanded">
@@ -14,6 +15,10 @@
     </button>
 
     <div class="triage">
+      <div v-if="inspection" class="triage-evidence">
+        <span>请求 {{ inspection.status }} · {{ inspection.turn_type || '未记录' }}</span>
+        <strong>交付 {{ outcomeLabel }}</strong>
+      </div>
       <div class="triage-title">{{ triageTitle }}</div>
       <div v-if="triageEvidence.length" class="triage-evidence">
         <span v-for="item in triageEvidence" :key="item" class="evidence-chip">{{ item }}</span>
@@ -36,6 +41,21 @@
           {{ rawTraceLoading ? '加载中...' : rawTrace ? '刷新全量 Trace' : '加载全量 Trace' }}
         </button>
       </div>
+
+      <section v-if="inspection" class="task-delivery">
+        <div>当轮意图 {{ inspection.delivery?.intent || '未记录' }}</div>
+        <div v-if="inspection.delivery?.previous_question">关联上一问「{{ inspection.delivery.previous_question.question }}」 · {{ inspection.delivery.previous_question.timestamp }} · {{ inspection.delivery.previous_question.trace_id || '追踪编号未记录' }}</div>
+        <article v-for="task in inspection.delivery?.tasks" :key="task.part_id || task.kind">
+          <strong>{{ task.question }} · {{ task.kind }}</strong>
+          <div>{{ [task.part_id, task.id, task.domain, task.subject, task.subject_id, task.owner_id].filter(Boolean).join(' · ') }}</div>
+          <div>首次失败 {{ describeStep(task.first_failure) || '无记录' }} · 恢复 {{ task.first_failure ? (task.recovered ? '是' : '否') : '不适用' }}</div>
+          <div>最终阻塞 {{ describeStep(task.final_block) || '无记录' }} · 交付形式 {{ task.delivery || '未记录' }}</div>
+          <details v-if="task.steps?.length">
+            <summary>执行明细（{{ task.steps.length }}）</summary>
+            <div v-for="(step, i) in task.steps" :key="i">{{ describeStep(step) }} · {{ step.result }} · {{ fmtMs(step.duration_ms) }}</div>
+          </details>
+        </article>
+      </section>
 
       <div v-if="rawTrace || rawTraceError || rawTraceLoading" class="raw-trace">
         <div class="panel-title raw-title">
@@ -147,7 +167,7 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import type { RunDiagnostic, RunInspection, RunSpan, TransportInspection } from '../types/chat'
+import type { RunDiagnostic, RunInspection, RunSpan, TaskStep, TransportInspection } from '../types/chat'
 
 const props = defineProps<{
   inspection: RunInspection | null
@@ -219,6 +239,15 @@ const summaryTags = computed(() => {
     summary.decision_source,
   ].filter((value): value is string => !!value)
 })
+
+const outcomes: Record<string, string> = { delivered: '已交付', partial: '部分交付', undelivered: '未交付', needs_input: '待补资料或明确问题', unknown: '证据不足' }
+const outcomeLabel = computed(() => props.inspection?.delivery ? outcomes[props.inspection.delivery.outcome] || '证据不足' : '未记录')
+
+// 只拼接后端白名单诊断值，保留派发与专家内部尝试两个编号。
+function describeStep(step?: TaskStep): string {
+  if (!step) return ''
+  return [step.dispatch && `派发 ${step.dispatch}`, step.stage, step.attempt && `第 ${step.attempt} 次`, step.class, step.code, step.field].filter(Boolean).join(' / ')
+}
 
 const triageTitle = computed(() => {
   if (primaryDiagnostic.value) return primaryDiagnostic.value.title
@@ -429,7 +458,7 @@ async function copyTraceId() {
 
 async function copyDiagnosisJson() {
   if (!props.inspection) return
-  await navigator.clipboard.writeText(JSON.stringify(props.inspection, null, 2))
+  await navigator.clipboard.writeText(JSON.stringify({ ...props.inspection, delivery: props.inspection.delivery ?? null }, null, 2))
   jsonCopied.value = true
   setTimeout(() => { jsonCopied.value = false }, 1800)
 }
@@ -492,6 +521,8 @@ function isSensitiveTraceKey(key: string): boolean {
 </script>
 
 <style scoped>
+.task-delivery { display: grid; gap: .5rem; overflow-wrap: anywhere; }
+.task-delivery article { border-left: 2px solid currentColor; padding-left: .75rem; }
 .run-inspector {
   border: 1px solid var(--border);
   border-radius: var(--radius-md);

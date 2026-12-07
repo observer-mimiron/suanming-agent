@@ -115,9 +115,9 @@ func BuildPromptView(input FactInput, includeDynamic bool) map[string]any {
 		"泄耗克身信号": firstNonEmpty(strings.Join(capsule.PressureSignals, "；"), "工具未提供"),
 		"官星透藏":   OfficialDisplay(capsule),
 		"火与调候状态": FireDisplay(capsule),
-		"喜神":     usageDisplay(input.Yongshen["xi_shen"]),
-		"用神":     usageDisplay(input.Yongshen["yong_shen"]),
-		"忌神":     usageDisplay(input.Yongshen["ji_shen"]),
+		"扶抑候选喜神": usageDisplay(input.Yongshen["xi_shen"]),
+		"扶抑候选用神": usageDisplay(input.Yongshen["yong_shen"]),
+		"扶抑候选忌神": usageDisplay(input.Yongshen["ji_shen"]),
 	}
 	if includeDynamic {
 		view["当前大运"] = firstNonEmpty(capsule.CurrentPeriodGanZhi, "未识别")

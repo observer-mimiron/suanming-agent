@@ -278,7 +278,7 @@ func (r *Runner) Run(ctx context.Context, req specialists.Request) (specialists.
 	terminal, ok := result.Payload.(*baziInternalGraphState)
 	if ok {
 		recordAnnualMissingInterpretation(&out, terminal)
-		if req.AssignmentID != "" && req.BaziReadingScope == "topic" {
+		if req.AssignmentID != "" && (req.BaziReadingScope == "topic" || req.BaziReadingScope == "full") {
 			out.EvidenceSummary = readingMethodEvidence(terminal)
 		}
 	}
@@ -307,6 +307,13 @@ func readingMethodEvidence(terminal *baziInternalGraphState) string {
 	source["领域解读（仍须核对盘面及是否切题）"] = static.PatternOutcome
 	source["盘面强弱依据"] = bazidomain.ChartStrengthEvidence(terminal.ChartState.Input)
 	source["格局是否成立"] = static.PatternEvaluation
+	if terminal.ChartState.AnalysisPlan.WriterTemplate == "full" {
+		source["本命总断"] = static.MainAxis
+		source["调候判断"] = static.TiaohouAnchor
+		source["岁运盘面"] = bazidomain.BuildDynamicFactsView(bazidomain.ChartViewInput{
+			Dayun: terminal.ChartState.Input.Dayun, Liunian: terminal.ChartState.Input.Liunian,
+		})
+	}
 	source["依据与限制"] = static.PatternBasis + "。" + static.CounterEvidence
 	raw, err := json.Marshal(source)
 	if err != nil {

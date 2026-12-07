@@ -108,7 +108,17 @@ func prefillNode(ctx context.Context, in string) (string, error) {
 	if plan.ChartFact != "" {
 		// validatePlanArtifacts 已核对活动资产的对象、出生资料版本和历法。
 		// 直接进入既有 terminal 和 final guard，保留唯一的 SSE 文本出口。
-		oc.GS.RawFinalText = plan.ChartFact.answer(oc.Init.Session.ActiveChart(artifactKindForDomain(route.PrimaryDomain)))
+		text, found := plan.ChartFact.lookup(oc.Init.Session.ActiveChart(artifactKindForDomain(route.PrimaryDomain)))
+		oc.GS.RawFinalText = text
+		focus := oc.Init.Session.ActiveFocus
+		status := contracts.AssignmentStatus{Domain: route.PrimaryDomain, OwnerID: focus.ProfileRevisionID, State: "succeeded", Coverage: "covered", Delivery: "direct"}
+		if len(focus.SubjectIDs) == 1 {
+			status.SubjectID = focus.SubjectIDs[0]
+		}
+		if !found {
+			status.State, status.Reason, status.Coverage, status.Delivery = "blocked", "field_missing", "missing", "gap"
+		}
+		tracing.BindLocalTask(ctx, status, "direct_lookup", string(plan.ChartFact), oc.Init.Session.Subject)
 		return in, nil
 	}
 	oc.GS.DynamicFacts = dynamicFactsForPlan(oc.Init.Session, plan)

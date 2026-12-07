@@ -147,8 +147,12 @@ func TestNatalFactQuestionsExcludeInterpretationAndMixedRequests(t *testing.T) {
 		{"请问我的命宫在哪个宫位？", soulBranchFact}, {"命宫主星有哪些？", soulStarsFact},
 		{"公历1990年6月15日10点20分，女，北京出生。请按八字只列四柱。", fourPillarsFact},
 		{"我的四柱分别是什么？", fourPillarsFact}, {"我的日干是什么？", dayMasterFact},
+		{"女，公历1990年9月4日6点整在香港出生。我家只记得整点，想先对一下八字的时柱。", natalFact("hour_pillar")},
+		{"女，公历1995年12月24日16点整在香港出生。想用紫微看看。想看看财帛宫里都有哪些主星。", natalFact("palace_stars:财帛宫")},
+		{"女，公历1984年11月15日18点整在香港出生。想用紫微看看。能帮我看下我盘上父母宫坐哪些主星吗？", natalFact("palace_stars:父母宫")},
+		{"能帮我看看紫微盘，我的命宫在哪？", soulBranchFact},
 	} {
-		if got, _, _ := matchNatalFact(tt.msg, nil); got != tt.fact {
+		if got, _, _ := matchNatalFact(tt.msg, map[string]any{"birthplace": "香港"}); got != tt.fact {
 			t.Errorf("%q = %q, want %q", tt.msg, got, tt.fact)
 		}
 	}
@@ -156,6 +160,32 @@ func TestNatalFactQuestionsExcludeInterpretationAndMixedRequests(t *testing.T) {
 		if got := fact.answer(map[string]any{"pillars": []any{map[string]any{"stem": "甲"}}, "soul_palace_branch": "子"}); !strings.Contains(got, "缺少") {
 			t.Errorf("稀疏盘 %q 错答 %q", fact, got)
 		}
+	}
+}
+
+func TestNatalFactReadsHourPillarAndNamedPalaceFromChart(t *testing.T) {
+	for _, pillars := range []any{
+		[]any{map[string]any{"name": "时柱", "stem": "癸", "branch": "卯"}},
+		[]map[string]any{{"name": "时柱", "stem": "癸", "branch": "卯"}},
+	} {
+		if got := natalFact("hour_pillar").answer(map[string]any{"pillars": pillars}); got != "时柱是癸卯。" {
+			t.Fatal(got)
+		}
+	}
+	for _, palaces := range []any{
+		[]any{map[string]any{"name": "财帛", "earthly_branch": "子", "major_stars": []any{map[string]any{"name": "天机"}}}},
+		[]map[string]any{{"name": "财帛宫", "earthly_branch": "子", "major_stars": []map[string]any{{"name": "天机"}}}},
+	} {
+		if got := natalFact("palace_stars:财帛宫").answer(map[string]any{"palaces": palaces}); got != "财帛宫主星是天机。" {
+			t.Fatal(got)
+		}
+	}
+	ziwei := map[string]any{"palaces": []any{map[string]any{"name": "财帛", "major_stars": []any{map[string]any{"name": "天机"}}}, map[string]any{"name": "兄弟", "major_stars": []any{}}}}
+	if got := natalFact("palace_stars:兄弟宫").answer(ziwei); got != "兄弟宫无主星。" {
+		t.Fatal(got)
+	}
+	if got := natalFact("palace_stars:夫妻宫").answer(ziwei); !strings.Contains(got, "缺少") {
+		t.Fatal(got)
 	}
 }
 

@@ -36,6 +36,9 @@ func BuildDataBlock(zr map[string]any) string {
 	if facts.YearPillar != "" {
 		fmt.Fprintf(&sb, "**生年年柱**：%s\n", facts.YearPillar)
 	}
+	if facts.TimePillar != "" {
+		fmt.Fprintf(&sb, "**排盘时柱**：%s（时支取自此时柱；排盘时间可能与出生地钟表时间不同）\n", facts.TimePillar)
+	}
 	if facts.FiveElementsClass != "" {
 		fmt.Fprintf(&sb, "**五行局**：%s\n", facts.FiveElementsClass)
 	}

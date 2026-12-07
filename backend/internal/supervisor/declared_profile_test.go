@@ -104,8 +104,40 @@ func TestFreshBirthFieldLookupDoesNotDependOnModelClarification(t *testing.T) {
 	}
 }
 
+func TestFreshDeclaredHourAndPalaceLookup(t *testing.T) {
+	st := state.NewSession("fresh-lookup")
+	for _, q := range []string{
+		"女，公历1990年9月4日6点整在香港出生。我家只记得整点，想先对一下八字的时柱。",
+		"女，公历1995年12月24日16点整在香港出生。想用紫微看看。想看看财帛宫里都有哪些主星。",
+	} {
+		r, ok := declaredFieldRoute(q, st)
+		if !ok || r.Slots.Profile["birthplace"] != "香港" || r.NeedsClarification {
+			t.Errorf("已给齐资料仍未识别: %q, %+v", q, r)
+		}
+	}
+	for _, q := range []string{
+		"女，公历1990年9月4日6点整在香港出生。时柱是什么，事业怎么样？",
+		"女，公历1995年12月24日16点整在香港出生。财帛宫主星是什么，对收入有什么影响？",
+		"女，公历1990年9月4日6点整在香港出生。朋友的时柱是什么？",
+	} {
+		if _, ok := declaredFieldRoute(q, st); ok {
+			t.Errorf("错误缩成本人单字段: %q", q)
+		}
+	}
+}
+
 // 同一份出生声明可用自然语言或 24 小时制，其他人的声明和错误时分均不能写入本人资料。
 func TestDeclaredClockAndOwner(t *testing.T) {
+	for _, gender := range []string{"女生", "男生", "女性", "男性"} {
+		msg := "我是" + gender + "，公历2000年8月16日凌晨4点在上海出生。能帮我看看紫微盘，我的命宫在哪？"
+		profile := declaredForSubject(msg, "自己")
+		if profile["gender"] != string([]rune(gender)[0]) || profile["hour"] != float64(4) || profile["birthplace"] != "上海" {
+			t.Fatalf("未绑定本人声明 %q: %+v", msg, profile)
+		}
+		if declaredForSubject(msg, "妹妹") != nil {
+			t.Fatalf("本人资料不应绑定妹妹 %q", msg)
+		}
+	}
 	for _, clock := range []string{"下午两点半，在苏州", "14:30，苏州", "下午2点三十分在苏州"} {
 		msg := "同事阿梅是女，公历1991年11月8日" + clock + "出生。"
 		p := declaredForSubject(msg, "阿梅")

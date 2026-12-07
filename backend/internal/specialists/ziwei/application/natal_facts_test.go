@@ -46,6 +46,9 @@ func TestNatalProjectionMatchesFreshAndRestoredChart(t *testing.T) {
 			t.Errorf("缺少 %q", label)
 		}
 	}
+	if facts.TimePillar == "" || !strings.Contains(block, "**排盘时柱**："+facts.TimePillar) {
+		t.Fatal("排盘时柱未投影到紫微事实")
+	}
 }
 
 func TestNatalProjectionDistinguishesEmptyAndMissingStars(t *testing.T) {

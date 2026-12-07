@@ -38,19 +38,21 @@ type TraceSpan struct {
 
 // TurnTrace 是一次对话轮次的顶层追踪记录。
 type TurnTrace struct {
-	mu          sync.RWMutex
-	TraceID     string         `json:"trace_id"`
-	SessionID   string         `json:"session_id"`
-	TurnType    string         `json:"turn_type"`
-	UserMessage string         `json:"user_message"`
-	StartedAt   time.Time      `json:"started_at"`
-	EndedAt     time.Time      `json:"ended_at"`
-	Status      string         `json:"status"`
-	Attributes  map[string]any `json:"attributes,omitempty"`
-	Spans       []TraceSpan    `json:"spans"`
-	otelCtx     context.Context
-	otelRoot    otelSpanBridge
-	otelBridge  otelBridge
+	pendingDelivery DeliveryDiagnosis
+	Delivery        *DeliveryDiagnosis `json:"delivery,omitempty"`
+	mu              sync.RWMutex
+	TraceID         string         `json:"trace_id"`
+	SessionID       string         `json:"session_id"`
+	TurnType        string         `json:"turn_type"`
+	UserMessage     string         `json:"user_message"`
+	StartedAt       time.Time      `json:"started_at"`
+	EndedAt         time.Time      `json:"ended_at"`
+	Status          string         `json:"status"`
+	Attributes      map[string]any `json:"attributes,omitempty"`
+	Spans           []TraceSpan    `json:"spans"`
+	otelCtx         context.Context
+	otelRoot        otelSpanBridge
+	otelBridge      otelBridge
 }
 
 // AddSpan 向追踪追加一个已结束的步骤，保留并行专家各自的记录。

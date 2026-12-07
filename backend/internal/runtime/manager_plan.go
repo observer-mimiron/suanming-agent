@@ -132,6 +132,23 @@ func (m *Manager) planForResolvedRoute(ctx context.Context, st *state.SessionSta
 	if previousScope != route.Slots.TimeScope {
 		turn.TemporalGranularity = temporalGranularityForRoute(route)
 	}
+	if st != nil && requiresQimenCase(route) && !route.NeedsClarification {
+		item, status := previousQimenCase(st, message, st.ActiveFocus.SubjectIDs)
+		switch status {
+		case "ambiguous":
+			route.NeedsClarification = true
+			route.ClarificationQuestion = "找到多个相符的问事，请说明要接着看哪一件。"
+		case "missing_chart":
+			route.NeedsClarification = true
+			route.ClarificationQuestion = "上次的问事盘没有保存，无法继续引用。请确认是否为这件事重新起盘。"
+			turn.CaseID = item.ID
+		}
+		if route.NeedsClarification {
+			route.Gate.Admitted = false
+			route.Gate.Reason = "case_unresolved"
+			route.Gate.ExecutionMode = "clarify"
+		}
+	}
 	turn = m.ensureTurnContext(st, route, message, turn)
 	hasRequestedPeriod := fact == "" && question != "" && bindRequestedYear(&route, &turn, question)
 	domains := selectDomains(route)
@@ -185,7 +202,7 @@ func (m *Manager) planForResolvedRoute(ctx context.Context, st *state.SessionSta
 	}
 }
 
-// scalarReadingPart 将已准入的单一专题或单年新解读交给既有分题核验；直接查盘和历史复用保持原计划。
+// scalarReadingPart 将已准入的单一专题、单年或紫微整体新解读交给既有分题核验；直接查盘和历史复用保持原计划。
 func scalarReadingPart(plan ExecutionPlan, message string) (contracts.AnswerPart, bool) {
 	r := plan.Route
 	if !r.Gate.Admitted || r.NeedsClarification || r.Gate.ExecutionMode != "execute" || plan.ChartFact != "" ||
@@ -201,7 +218,9 @@ func scalarReadingPart(plan ExecutionPlan, message string) (contracts.AnswerPart
 	// 原话先谈亲友，再明确转问本人时，亲友经历不能随标量问题送进本人的解读。
 	q = intent.SelfQuestionAfterOtherContext(q)
 	year := plan.TurnContext.TemporalGranularity == "year" && r.Slots.TimeScope != ""
-	if !year && (r.Slots.TimeScope != "" || !intent.NatalTopicOnly(q, r.PolicyHints.BaziTopicOnly)) {
+	topic := intent.NatalTopicOnly(q, r.PolicyHints.BaziTopicOnly)
+	fullZiwei := plan.Domains[0] == "ziwei" && !topic && containsAnyText([]string{q}, []string{"说说", "解读", "分析", "整体", "全面", "大致", "看看"})
+	if !year && (r.Slots.TimeScope != "" || !topic && !fullZiwei) {
 		return contracts.AnswerPart{}, false
 	}
 	part := contracts.AnswerPart{Kind: "reading", Source: "context", Anchor: message, Question: q, MethodText: plan.Domains[0]}
@@ -214,6 +233,8 @@ func scalarReadingPart(plan ExecutionPlan, message string) (contracts.AnswerPart
 	}
 	if year {
 		part.PeriodText = r.Slots.TimeScope
+	} else if fullZiwei {
+		part.ReadingScope = "full"
 	} else {
 		part.ReadingScope = "topic"
 	}
