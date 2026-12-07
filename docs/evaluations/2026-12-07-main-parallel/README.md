@@ -20,6 +20,8 @@
 
 [主评测题集](../../../eval/datasets/agent-eval.json) · [逐题回放与原答](main/replay.json) · [最终评分与判据](evidence-final.json) · [补评前的评分](main/evidence.json) · [单题补评](bazi-daily-15-score-retry.json)
 
+原超时组后续已按 4 路并发定向复测，22 题均结束，内容通过 14 题。[逐题对照与复测条件](timeout-recheck.md)
+
 ## 逐题结果
 
 | 题号 | 用户本轮提问 | 技术检查 | 内容评分 |
