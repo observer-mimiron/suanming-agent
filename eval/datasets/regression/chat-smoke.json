@@ -1,0 +1,174 @@
+{
+  "name": "runtime-smoke-v3",
+  "version": "3",
+  "description": "八字完整解读与追问，以及紫微盘面、非排盘咨询、独立奇门问事和短问的调用边界",
+  "cases": [
+    {
+      "id": "runtime-smoke-bazi-main",
+      "message": "男，1990年5月20日巳时，北京，分析八字",
+      "include_response": true,
+      "sse_must_not_emit_error": true,
+      "response_must_contain_all": [
+        "总览结论",
+        "本命总断",
+        "强弱视角",
+        "调候视角",
+        "格局视角",
+        "当前应期"
+      ],
+      "response_must_not_contain": [
+        "已停止展示不稳定内容",
+        "请稍后重试",
+        "上游未提供"
+      ],
+      "expected_route_primary": "bazi",
+      "expected_task_intent_any": [
+        "collect_profile",
+        "interpret_chart",
+        "amend_profile"
+      ],
+      "expected_turn_type_any": [
+        "agent_reading"
+      ],
+      "required_observations": [
+        "preflight",
+        "sse_emit"
+      ],
+      "expected_trace_attributes": {
+        "bazi.final.audit_result": "clean"
+      },
+      "trace_attributes_must_be_absent": [
+        "bazi.final_writer.validation_err"
+      ]
+    },
+    {
+      "id": "runtime-smoke-bazi-followup-reuse",
+      "session_id": "eval-runtime-followup-v1",
+      "timeout_seconds": 240,
+      "setup_message": "男，1990年5月20日巳时，北京，分析八字",
+      "message": "我的财运怎么样",
+      "sse_must_not_emit_error": true,
+      "expected_route_primary": "bazi",
+      "expected_task_intent_any": [
+        "fortune_followup",
+        "interpret_chart"
+      ],
+      "expected_turn_type_any": [
+        "agent_reading",
+        "fortune_followup"
+      ],
+      "required_observations": [
+        "preflight",
+        "sse_emit"
+      ]
+    },
+    {
+      "id": "runtime-natal-ziwei",
+      "message": "男，公历1990年5月20日上午10点，北京出生。请用紫微斗数告诉我命宫的宫位和主星。",
+      "sse_must_not_emit_error": true,
+      "expected_turn_type_any": [
+        "agent_reading"
+      ],
+      "required_observations": [
+        "ziwei_calc",
+        "sse_emit"
+      ],
+      "expected_route_primary": "ziwei",
+      "response_must_contain_all": [
+        "子",
+        "七杀"
+      ],
+      "forbidden_observations": [
+        "bazi_calc",
+        "ziwei_liunian",
+        "bazi_static_synthesis"
+      ]
+    },
+    {
+      "id": "runtime-natal-day-master",
+      "message": "我的日主是什么？只回答这个问题。",
+      "sse_must_not_emit_error": true,
+      "expected_turn_type_any": [
+        "agent_reading",
+        "fortune_followup"
+      ],
+      "required_observations": [
+        "sse_emit"
+      ],
+      "setup_message": "男，公历1990年5月20日上午10点，北京出生，请只告诉我四柱是什么。",
+      "expected_route_primary": "bazi",
+      "response_must_contain_all": [
+        "乙木"
+      ],
+      "forbidden_observations": [
+        "bazi_calc",
+        "ziwei_calc",
+        "qimen_dunjia",
+        "bazi_static_synthesis",
+        "bazi_lifetime_dayun_synthesis",
+        "knowledge_search"
+      ]
+    },
+    {
+      "id": "runtime-smalltalk",
+      "message": "今天开会说错了一句话，有点懊恼。听我说说就好。",
+      "sse_must_not_emit_error": true,
+      "expected_turn_type_any": [
+        "smalltalk"
+      ],
+      "required_observations": [
+        "sse_emit"
+      ],
+      "response_must_not_contain": [
+        "请提供出生",
+        "请提供您的出生",
+        "出生年月日时"
+      ],
+      "forbidden_observations": [
+        "bazi_calc",
+        "ziwei_calc",
+        "qimen_dunjia",
+        "bazi_static_synthesis"
+      ]
+    },
+    {
+      "id": "runtime-education",
+      "message": "只讲格局、扶抑、调候的区别，给一个假设例子，不排个人命盘。",
+      "sse_must_not_emit_error": true,
+      "expected_turn_type_any": [
+        "explain_concept"
+      ],
+      "required_observations": [
+        "sse_emit"
+      ],
+      "response_must_contain_all": [
+        "格局",
+        "扶抑",
+        "调候"
+      ],
+      "forbidden_observations": [
+        "bazi_calc",
+        "ziwei_calc",
+        "qimen_dunjia",
+        "bazi_static_synthesis"
+      ]
+    },
+    {
+      "id": "runtime-qimen-event",
+      "message": "请用奇门看明天下午提交的读书会活动方案。问题是能否顺利通过。",
+      "sse_must_not_emit_error": true,
+      "expected_turn_type_any": [
+        "agent_reading"
+      ],
+      "required_observations": [
+        "qimen_dunjia",
+        "sse_emit"
+      ],
+      "expected_route_primary": "qimen",
+      "forbidden_observations": [
+        "bazi_calc",
+        "ziwei_calc"
+      ]
+    }
+  ]
+}

@@ -7,6 +7,7 @@ import (
 	"context"
 	"log"
 	"strings"
+	"time"
 
 	deepseekmodel "github.com/cloudwego/eino-ext/components/model/deepseek"
 	einomodel "github.com/cloudwego/eino/components/model"
@@ -33,6 +34,7 @@ func buildChatModelConfig(cfg FactoryConfig) *deepseekmodel.ChatModelConfig {
 		thinkingConfig = &deepseekmodel.ThinkingConfig{Type: "disabled"}
 	}
 	return &deepseekmodel.ChatModelConfig{
+		HTTPClient:     providerClient(false, 120*time.Second),
 		APIKey:         apiKey,
 		BaseURL:        normalizeEinoBaseURL(cfg.BaseURL),
 		Model:          cfg.Model,

@@ -3,6 +3,7 @@ import fs from "fs/promises";
 import path from "path";
 import os from "os";
 import {embed, embedMany} from "ai";
+import {MAX_EMBED_CHARS} from "../constants";
 import {
     clearEmbeddings,
     contentHash,
@@ -313,14 +314,13 @@ describe("embedText / embedTexts with mocked provider", () => {
   it("embedText truncates text longer than MAX_EMBED_CHARS", async () => {
     mockEmbed.mockResolvedValue({ embedding: [0.1, 0.2, 0.3] });
 
-    // Create a string longer than MAX_EMBED_CHARS (24_000)
-    const longText = "a".repeat(30_000);
+    const longText = "甲".repeat(MAX_EMBED_CHARS) + "末";
     await embedText(longText);
 
     expect(mockEmbed).toHaveBeenCalledOnce();
     // Inspect the `value` arg passed to embed()
     const callArgs = mockEmbed.mock.calls[0][0];
-    expect(callArgs.value.length).toBe(24_000);
+    expect(callArgs.value).toBe(longText.slice(0, MAX_EMBED_CHARS));
   });
 
   it("embedText does not truncate text shorter than MAX_EMBED_CHARS", async () => {
@@ -341,13 +341,13 @@ describe("embedText / embedTexts with mocked provider", () => {
       ],
     });
 
-    const longText = "b".repeat(30_000);
+    const longText = "乙".repeat(MAX_EMBED_CHARS) + "末";
     const shortText = "short";
     await embedTexts([longText, shortText]);
 
     expect(mockEmbedMany).toHaveBeenCalledOnce();
     const callArgs = mockEmbedMany.mock.calls[0][0];
-    expect(callArgs.values[0].length).toBe(24_000);
+    expect(callArgs.values[0]).toBe(longText.slice(0, MAX_EMBED_CHARS));
     expect(callArgs.values[1]).toBe(shortText);
   });
 });

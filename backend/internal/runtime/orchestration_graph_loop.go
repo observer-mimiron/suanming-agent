@@ -1,7 +1,5 @@
-// Package runtime contains the manager-owned execution flow.
-//
-// This file owns the outer graph's bounded state machine. It decides which
-// existing Manager-owned action runs next and never emits the final answer.
+// 本文件属于 Manager 的有界执行图，控制预检、准备、分发及汇合的顺序。
+// 所有专家返回后才比较结果；此处不向用户发送最终答复。
 package runtime
 
 import (
@@ -31,6 +29,13 @@ func decideNextNode(ctx context.Context, in string) (string, error) {
 		oc.GS.MaxRunSteps = orchestrationMaxRunSteps
 	}
 	oc.GS.LoopStep++
+	if work := oc.Init.assignments; work != nil {
+		oc.GS.NextAction = orchestrationActionFinish
+		if len(work.readyIndexes()) > 0 && oc.GS.LoopStep < oc.GS.MaxRunSteps {
+			oc.GS.NextAction = orchestrationActionDispatch
+		}
+		return in, nil
+	}
 
 	if oc.GS.LoopStep >= oc.GS.MaxRunSteps {
 		if strings.TrimSpace(oc.GS.RawFinalText) != "" || primaryOutcomeReady(oc.GS.DomainOutcomes) {
@@ -214,6 +219,10 @@ func dispatchBatchNode(ctx context.Context, in string) (string, error) {
 	if ctx.Err() != nil {
 		return "", ctx.Err()
 	}
+	if work := oc.Init.assignments; work != nil {
+		work.dispatch(oc.RT.Executor)
+		return in, nil
+	}
 	oc.GS.DispatchAttempts++
 	oc.GS.Failure = graphFailure{}
 	steps := executionStepsFromContracts(oc.GS.PendingDomainSteps)
@@ -256,6 +265,10 @@ func aggregateNode(ctx context.Context, in string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	if work := oc.Init.assignments; work != nil {
+		work.checkWave(ctx, oc.RT.Executor)
+		return in, nil
+	}
 	outcomes := executionOutcomesFromState(oc.GS.DomainOutcomes)
 	primary := primaryDomainForSteps(executionStepsFromContracts(oc.GS.Plan.DomainSteps))
 	result := aggregateExecutionOutcomes(outcomes, primary)
@@ -266,7 +279,7 @@ func aggregateNode(ctx context.Context, in string) (string, error) {
 	// TimeScope 是本轮唯一的动态展示授权；没有明确时间范围时，静态追问
 	// 不应被 Prefill 缺口说明打断。
 	result.DomainContextPatch[dynamicFactsNoticeRequiredKey] = strings.TrimSpace(oc.GS.Plan.Route.Slots.TimeScope) != ""
-	result.Summary = oc.RT.Executor.manager.ComposeFinalReply(oc.Init.UserMessage, result)
+	result.Summary = oc.RT.Executor.manager.ComposeFinalReply(ctx, oc.GS.Plan.consultationQuestion(oc.Init.UserMessage), result)
 	oc.GS.AggregatedResult = result
 	oc.GS.RawFinalText = result.NormalizedSummary()
 	if result.Domain == "" {

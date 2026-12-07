@@ -3,6 +3,10 @@
 package state
 
 import (
+	"fmt"
+	"math"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/observer-mimiron/suanming-agent/internal/contracts"
@@ -67,6 +71,7 @@ type GuidanceState struct {
 // SessionState 表示一个会话的完整状态，包含用户资料、命盘结果、路由快照、对话历史等。
 type SessionState struct {
 	SessionID string
+	Pending   *PendingRequest `json:"pending_request,omitempty"`
 	// Subjects, ProfileRevisions, Cases and Assets are the authoritative domain
 	// state. The four legacy fields below are active-focus projections kept only
 	// while runtime consumers are migrated to the typed asset API.
@@ -75,6 +80,11 @@ type SessionState struct {
 	Cases            []Case            `json:"cases,omitempty"`
 	Assets           []DomainAsset     `json:"assets,omitempty"`
 	ActiveFocus      ActiveFocus       `json:"active_focus,omitempty"`
+	// PublishedNatalCharts 记录已成功发送的领域与资料版本；缓存存在不代表用户见过。
+	PublishedNatalCharts map[string]bool `json:"published_natal_charts,omitempty"`
+	// DeclinedNatalCharts 记录用户明确拒绝展示的资料版本，直到用户改口索要。
+	DeclinedNatalCharts       map[string]bool `json:"declined_natal_charts,omitempty"`
+	LastPublishedChartSubject string          `json:"last_published_chart_subject,omitempty"`
 
 	Profile             map[string]any // legacy active profile projection
 	BaziResult          map[string]any // legacy active bazi chart projection
@@ -118,13 +128,38 @@ func NewSession(id string) *SessionState {
 
 var requiredFields = []string{"year", "month", "day", "hour", "gender", "birthplace"}
 
+// BirthHour 读取有效的 0–23 整点。旧资料也可能以数字字符串或十二时辰记载。
+// 时辰以时段中点换算；明确晚子时按 23 时，缺失或不可辨识的资料返回 false。
+func BirthHour(value any) (int, bool) {
+	raw := strings.TrimSpace(fmt.Sprint(value))
+	if raw == "晚子时" {
+		return 23, true
+	}
+	if raw == "早子时" {
+		return 0, true
+	}
+	for i, branch := range []rune("子丑寅卯辰巳午未申酉戌亥") {
+		if raw == string(branch)+"时" {
+			return i * 2, true
+		}
+	}
+	h, err := strconv.ParseFloat(raw, 64)
+	if err != nil || !(h >= 0 && h <= 23) || h != math.Trunc(h) {
+		return 0, false
+	}
+	return int(h), true
+}
+
 func (s *SessionState) MissingFields() []string {
 	s.MigrateLegacyAssets()
 	profile := s.ActiveProfile()
 	var missing []string
 	for _, f := range requiredFields {
 		value, ok := profile[f]
-		if !ok || (f == "gender" && NormalizeGender(value) == "") {
+		if f == "hour" {
+			_, ok = BirthHour(value)
+		}
+		if !ok || value == nil || (f == "gender" && NormalizeGender(value) == "") {
 			missing = append(missing, f)
 		}
 	}
@@ -196,6 +231,8 @@ func (s *SessionState) Clone() *SessionState {
 	}
 	clone := &SessionState{
 		SessionID:           s.SessionID,
+		Pending:             clonePending(s.Pending),
+		Subject:             s.Subject,
 		ConversationStage:   s.ConversationStage,
 		ConversationSummary: s.ConversationSummary,
 		LastUserQuestion:    s.LastUserQuestion,
@@ -215,6 +252,19 @@ func (s *SessionState) Clone() *SessionState {
 		assetsMigrated:      s.assetsMigrated,
 		assetsMigrating:     false,
 	}
+	if len(s.PublishedNatalCharts) > 0 {
+		clone.PublishedNatalCharts = make(map[string]bool, len(s.PublishedNatalCharts))
+		for k, v := range s.PublishedNatalCharts {
+			clone.PublishedNatalCharts[k] = v
+		}
+	}
+	if len(s.DeclinedNatalCharts) > 0 {
+		clone.DeclinedNatalCharts = make(map[string]bool, len(s.DeclinedNatalCharts))
+		for k, v := range s.DeclinedNatalCharts {
+			clone.DeclinedNatalCharts[k] = v
+		}
+	}
+	clone.LastPublishedChartSubject = s.LastPublishedChartSubject
 	if len(s.legacyProjectionHashes) > 0 {
 		clone.legacyProjectionHashes = make(map[string]string, len(s.legacyProjectionHashes))
 		for kind, hash := range s.legacyProjectionHashes {
@@ -227,6 +277,7 @@ func (s *SessionState) Clone() *SessionState {
 	if len(s.Execution.SecondaryDomains) > 0 {
 		clone.Execution.SecondaryDomains = append([]string(nil), s.Execution.SecondaryDomains...)
 	}
+	clone.Execution.Assignments = append([]contracts.AssignmentStatus(nil), s.Execution.Assignments...)
 	if len(s.Execution.Domains) > 0 {
 		clone.Execution.Domains = append([]string(nil), s.Execution.Domains...)
 	}
@@ -236,30 +287,15 @@ func (s *SessionState) Clone() *SessionState {
 	if len(s.Execution.Gate.AllowedDomains) > 0 {
 		clone.Execution.Gate.AllowedDomains = append([]string(nil), s.Execution.Gate.AllowedDomains...)
 	}
-	if s.Profile != nil {
-		clone.Profile = make(map[string]any, len(s.Profile))
-		for k, v := range s.Profile {
-			clone.Profile[k] = v
-		}
-	} else {
-		clone.Profile = make(map[string]any)
-	}
-	if s.BaziResult != nil {
-		clone.BaziResult = make(map[string]any, len(s.BaziResult))
-		for k, v := range s.BaziResult {
-			clone.BaziResult[k] = v
-		}
-	}
-	if s.QimenResult != nil {
-		clone.QimenResult = make(map[string]any, len(s.QimenResult))
-		for k, v := range s.QimenResult {
-			clone.QimenResult[k] = v
-		}
-	}
-	if s.ZiWeiResult != nil {
-		clone.ZiWeiResult = make(map[string]any, len(s.ZiWeiResult))
-		for k, v := range s.ZiWeiResult {
-			clone.ZiWeiResult[k] = v
+	clone.Profile = cloneMap(s.Profile)
+	for _, field := range []struct {
+		from map[string]any
+		to   *map[string]any
+	}{
+		{s.BaziResult, &clone.BaziResult}, {s.ZiWeiResult, &clone.ZiWeiResult}, {s.QimenResult, &clone.QimenResult},
+	} {
+		if field.from != nil {
+			*field.to = cloneMap(field.from)
 		}
 	}
 	if len(s.RecentTurns) > 0 {

@@ -28,6 +28,7 @@ type EvidenceBundle struct {
 	TopicBuckets         map[string][]Citation `json:"topic_buckets"`
 	CriticalTopicBuckets map[string][]Citation `json:"critical_topic_buckets"`
 	Citations            []Citation            `json:"citations"`
+	Background           []string              `json:"background,omitempty"` // 旧服务返回的片段，只供理解，不能作为原文。
 	Conflicts            []string              `json:"conflicts"`
 	DegradedTopics       []string              `json:"degraded_topics"`
 }

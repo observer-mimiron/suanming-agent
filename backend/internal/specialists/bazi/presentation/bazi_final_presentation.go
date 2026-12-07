@@ -67,14 +67,11 @@ func baziPresentationPlan(plan baziAnalysisPlan) AnalysisPlan {
 func baziPresentationFacts(state baziCharterState) ChartFacts {
 	capsule := bazidomain.FactCapsuleForState(state)
 	current := bazidomain.MapValue(state.Input.Liunian, "current_dayun")
-	strength := strings.TrimSpace(state.StaticSynthesis.StrengthBalance)
-	if strength == "" {
-		strength = bazidomain.StrengthEvidenceSummary(state.Input.Yongshen)
-	}
 	return ChartFacts{
 		PillarsSummary:     bazidomain.PillarFactSummary(state.Input.BaziResult["pillars"]),
 		DayMaster:          strings.TrimSpace(bazidomain.StringValue(state.Input.BaziResult["dayGan"])),
-		StrengthEvidence:   strength,
+		Strength:           bazidomain.StringValue(state.Input.Yongshen["strength"]),
+		StrengthEvidence:   bazidomain.ChartStrengthEvidence(state.Input),
 		PatternSummary:     bazidomain.StaticPatternFactSummary(state.Input),
 		LiunianGanZhi:      strings.TrimSpace(bazidomain.StringValue(state.Input.Liunian["liunian_ganzhi"])),
 		LiunianTenGod:      strings.TrimSpace(bazidomain.StringValue(state.Input.Liunian["liunian_shi_shen"])),
@@ -179,11 +176,6 @@ func baziPresentationStatic(static baziStaticSynthesis) StaticSynthesis {
 		CounterEvidence:   static.CounterEvidence,
 		TiaohouConstraint: static.TiaohouConstraint,
 		TiaohouAnchor:     static.TiaohouAnchor,
-		StrengthBalance:   static.StrengthBalance,
-		Strength: StrengthJudgment{
-			Conclusion: static.Strength.Conclusion,
-			Reasoning:  static.Strength.Reasoning,
-		},
 		Usage: UsageLayers{
 			Fuyi:    static.Usage.Fuyi,
 			Tiaohou: static.Usage.Tiaohou,
@@ -234,7 +226,7 @@ func baziPresentationLifetime(lifetime baziLifetimeDayunSynthesis) LifetimeDayun
 func baziPresentationCitations(citations []baziCitation) []baziPresentationCitation {
 	out := make([]baziPresentationCitation, 0, len(citations))
 	for _, citation := range citations {
-		out = append(out, baziPresentationCitation{Classic: citation.Classic, Quotes: append([]string(nil), citation.Quotes...)})
+		out = append(out, baziPresentationCitation{Classic: citation.Classic, Chapter: citation.Chapter, Quotes: append([]string(nil), citation.Quotes...)})
 	}
 	return out
 }

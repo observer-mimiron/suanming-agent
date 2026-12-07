@@ -94,6 +94,7 @@ func DefaultContractFor(name string) ToolContract {
 		contract.Params = []ParamSpec{
 			{Name: "query", Type: "string", Required: true},
 			{Name: "top_k", Type: "number", Required: false},
+			{Name: "domain", Type: "string", Required: false},
 		}
 		contract.Retry = RetryPolicy{
 			MaxAttempts:       2,
@@ -103,6 +104,7 @@ func DefaultContractFor(name string) ToolContract {
 	case "knowledge_catalog":
 		contract.Params = []ParamSpec{
 			{Name: "prefix", Type: "string", Required: false},
+			{Name: "domain", Type: "string", Required: false},
 		}
 		contract.Retry = RetryPolicy{
 			MaxAttempts:       2,

@@ -63,7 +63,7 @@ func (s *MemoryStore) Peek(id string) (*SessionState, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	existing, ok := s.sessions[id]
-	return existing, ok
+	return existing.Clone(), ok
 }
 
 // Save 将会话状态持久化到磁盘（仅在创建时指定了持久化目录时生效）。
@@ -74,22 +74,41 @@ func (s *MemoryStore) Save(st *SessionState) error {
 
 	snapshot := st.Clone()
 	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.dir != "" {
+		if err := s.saveFile(snapshot); err != nil {
+			return err
+		}
+	}
 	if existing, ok := s.sessions[st.SessionID]; ok && existing != nil {
 		*existing = *snapshot
 	} else {
 		s.sessions[st.SessionID] = snapshot
 	}
-	s.mu.Unlock()
+	return nil
+}
 
-	if s.dir == "" {
-		return nil
-	}
+// saveFile 写入同目录临时文件后原子替换，失败时保留旧文件和内存快照。
+func (s *MemoryStore) saveFile(st *SessionState) error {
 	if err := ValidateSessionID(st.SessionID); err != nil {
 		return err
 	}
-	data, err := json.Marshal(snapshot)
+	data, err := json.Marshal(st)
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(s.dir, st.SessionID+".json"), data, 0644)
+	f, err := os.CreateTemp(s.dir, ".session-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	_, writeErr := f.Write(data)
+	closeErr := f.Close()
+	if writeErr != nil {
+		return writeErr
+	}
+	if closeErr != nil {
+		return closeErr
+	}
+	return os.Rename(f.Name(), filepath.Join(s.dir, st.SessionID+".json"))
 }

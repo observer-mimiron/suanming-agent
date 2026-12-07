@@ -21,7 +21,11 @@ func validateFinalWriterOutput(plan baziAnalysisPlan, state baziCharterState, ou
 		return fmt.Errorf("final writer output leaked internal missing-field placeholder")
 	}
 	if isFactsOnlyStaticSynthesis(state.StaticSynthesis) {
-		if !strings.Contains(output, "只列可复算命盘事实") || !strings.Contains(output, "暂不作主轴") {
+		if plan.WriterTemplate == "year" {
+			if !strings.Contains(output, "目前只有这一年的盘面信息，不能回答你问的具体问题。") {
+				return fmt.Errorf("facts-only annual output must state missing interpretation")
+			}
+		} else if !strings.Contains(output, "只列可复算命盘事实") || !strings.Contains(output, "暂不作主轴") {
 			return fmt.Errorf("facts-only final output must expose facts-only synthesis boundary")
 		}
 		if containsAnyText([]string{output}, []string{"优先按伤官佩印", "层次中等", "中等（保守定位）", "结构承接、压力", "倾向有利"}) {
@@ -71,12 +75,8 @@ func validateFinalWriterOutput(plan baziAnalysisPlan, state baziCharterState, ou
 			return err
 		}
 	case "year":
-		if err := validateOrderedHeadings(output, []string{
-			"## 年度判断",
-			"## 作用机制",
-			"## 重点应期",
-			"## 建议",
-		}); err != nil {
+		// 年度解读至少要有判断；依据、限制、建议按实际内容展示。
+		if err := validateOrderedHeadings(output, []string{"## 年度判断"}); err != nil {
 			return err
 		}
 	}

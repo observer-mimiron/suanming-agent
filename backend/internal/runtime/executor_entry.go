@@ -13,6 +13,7 @@ import (
 
 	einomodel "github.com/cloudwego/eino/components/model"
 
+	"github.com/observer-mimiron/suanming-agent/internal/contracts"
 	"github.com/observer-mimiron/suanming-agent/internal/intent"
 	"github.com/observer-mimiron/suanming-agent/internal/llm"
 	"github.com/observer-mimiron/suanming-agent/internal/policy"
@@ -77,16 +78,58 @@ func NewExecutor(reg *tools.Registry, sr *specialists.Registry, model einomodel.
 //  4. 调用预编译 bounded Graph（preflight → decide → prefill/dispatch/aggregate）。
 //  5. 在 Graph 返回后执行唯一 final guard，再保存 follow-up 资产。
 func (e *Executor) Execute(ctx context.Context, sink EventSink, st *state.SessionState, route policy.ApprovedRoute, message string) (turnType string, assistantText string, err error) {
+	publication := newChartPublicationSink(sink, st, route, message)
+	if publication != nil {
+		sink = publication
+		defer publication.commit()
+	}
+	if len(route.AnswerParts) > 0 || route.ResumePending || route.PendingAction == "cancel" {
+		return e.runAssignments(ctx, sink, st, route, message, captureTurnContext(route))
+	}
+	if route.PendingAction == "replace" {
+		st.Pending = nil
+	}
+	if policy.IsConversationOnly(route.ConversationIntent) {
+		fact, subject, birth := matchNatalFact(message, route.Slots.Profile)
+		if fact == "" || subject == "" && !birth {
+			return e.answerConversation(ctx, sink, st, route, message)
+		}
+		// “我的日主是什么”需要查本人的盘；只有通用概念问题交给对话模型。
+		route.ConversationIntent = "consult"
+		route.PrimaryDomain = fact.domain()
+		route.TaskIntent = "interpret_chart"
+		route.Gate.ExecutionMode = "execute"
+		route.Gate.ProfileRequirement = "full"
+		route.PolicyHints.ProfileRequirement = "full"
+	}
 	turnContext := captureTurnContext(route)
 	route = resolveArtifactFocus(st, route, message)
+	// 先根据本轮写入之前的资料区分首次收集和更正，再按新资料版本安排执行。
+	route = e.manager.ReconcileRoute(st, route, message)
 	// ProfileRevision is part of the artifact owner contract. Merge supervisor
 	// extracted birth data before building the plan, otherwise prefill writes a
 	// chart under a newer owner than the ArtifactRequirement expects.
 	if len(route.Slots.Profile) > 0 {
 		st.MergeProfile(route.Slots.Profile)
 	}
-	plan := e.manager.BuildExecutionPlanForTurn(st, route, message, turnContext)
+	plan := e.manager.planForResolvedRoute(ctx, st, route, message, turnContext)
 	route = plan.Route
+	if part, ok := scalarReadingPart(plan, message); ok {
+		// 复用分题的候选核验和补答，防止仅有盘面依据的旧稿被当成新问题的回答。
+		route.AnswerParts = []contracts.AnswerPart{part}
+		route.Gate.ExecutionMode = "assignments"
+		plan.Route = route
+		plan.Snapshot.Gate = route.Gate
+		e.syncExecutionRoute(ctx, st, route, plan)
+		kind, text, runErr := e.runAssignments(ctx, sink, st, route, message, plan.TurnContext)
+		if runErr == nil {
+			if len(st.Execution.Assignments) == 1 && st.Execution.Assignments[0].State == "succeeded" {
+				storeFollowupArtifact(st, route, specialists.Result{Domain: route.PrimaryDomain, Summary: text}, text, part.Question, kind)
+			}
+			e.manager.FinishTurn(st, route, kind)
+		}
+		return kind, text, runErr
+	}
 
 	e.syncExecutionRoute(ctx, st, route, plan)
 
@@ -185,7 +228,10 @@ func (e *Executor) Execute(ctx context.Context, sink EventSink, st *state.Sessio
 	if strings.TrimSpace(finalResult.Domain) == "" {
 		finalResult.Domain = firstNonEmpty(result.ReplyDomain, finalRoute.PrimaryDomain)
 	}
-	storeFollowupArtifact(st, finalRoute, finalResult, finalText, message, result.TurnType)
+	// 单字段复核没有产生新的解读，保留同一张盘的详细报告供后续解读追问使用。
+	if effectivePlan.ChartFact == "" {
+		storeFollowupArtifact(st, finalRoute, finalResult, finalText, effectivePlan.consultationQuestion(message), result.TurnType)
+	}
 	e.manager.FinishTurn(st, finalRoute, result.TurnType)
 	return result.TurnType, finalText, nil
 }

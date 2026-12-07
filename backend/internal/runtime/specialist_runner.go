@@ -6,11 +6,14 @@ package runtime
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/cloudwego/eino/adk"
 
+	"github.com/observer-mimiron/suanming-agent/internal/mcp"
 	"github.com/observer-mimiron/suanming-agent/internal/specialists"
 	"github.com/observer-mimiron/suanming-agent/internal/state"
 	"github.com/observer-mimiron/suanming-agent/internal/tracing"
@@ -52,13 +55,21 @@ func (r *ADKSpecialistRunner) Run(ctx context.Context, req specialists.Request) 
 	})
 
 	runner := adk.NewRunner(ctx, adk.RunnerConfig{Agent: agent, EnableStreaming: true})
+	userMessage := req.UserMessage
+	if req.Role == specialists.RoleSupport {
+		userMessage += "\n\n本轮分工：请仅提交" + primaryDomainLabel(domain) + "自己的盘面依据、倾向和限定条件，供另一位合并。其他领域由并行步骤处理。即使你看不到它的盘，也不要评价其资料是否存在，不要代写共同点或向用户索取另一领域的排盘。"
+	}
 	iter := runner.Run(
 		ctx,
-		r.Executor.buildConversationMessages(req.Session, req.UserMessage),
+		r.Executor.buildConversationMessages(req.Session, userMessage),
 		adk.WithSessionValues(r.Executor.buildSessionValues(req.Session, domain)),
 	)
 
+	var passages []mcp.Passage
 	finalText, err := specialistEventBridge(ctx, sink, iter, func(toolName, resultJSON string) {
+		if req.AssignmentID != "" && toolName == "knowledge_search" {
+			passages = collectReadingPassages(passages, resultJSON)
+		}
 		if req.SaveToolResult != nil {
 			req.SaveToolResult(toolName, resultJSON)
 		}
@@ -67,10 +78,31 @@ func (r *ADKSpecialistRunner) Run(ctx context.Context, req specialists.Request) 
 		return specialists.Result{}, err
 	}
 
-	return specialists.Result{
-		Domain:  domain,
-		Summary: finalText,
-	}, nil
+	out := specialists.Result{Domain: domain, Summary: finalText}
+	if strings.TrimSpace(finalText) != "" && len(passages) > 0 {
+		b, err := json.Marshal(passages)
+		if err != nil {
+			return specialists.Result{}, err
+		}
+		out.EvidenceSummary = string(b)
+	}
+	return out, nil
+}
+
+// collectReadingPassages 保留本次领域检索的出处和实文。不把模型生成的摘要或失败提示当成来源。
+func collectReadingPassages(dst []mcp.Passage, raw string) []mcp.Passage {
+	var result struct {
+		Passages []mcp.Passage `json:"passages"`
+	}
+	if json.Unmarshal([]byte(raw), &result) != nil {
+		return dst
+	}
+	for _, passage := range result.Passages {
+		if strings.TrimSpace(passage.Source) != "" && strings.TrimSpace(passage.Content) != "" && !slices.Contains(dst, passage) {
+			dst = append(dst, passage)
+		}
+	}
+	return dst
 }
 
 // validatePlanArtifacts blocks specialist dispatch unless prefill satisfied every

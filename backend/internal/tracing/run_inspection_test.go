@@ -23,6 +23,8 @@ func TestBuildRunInspection_ProjectsSafeSpansAndFiltersSensitiveAttrs(t *testing
 			"gate.reason":             "cheap_followup_reuse",
 			"model":                   "qwen-plus",
 			"output_tokens":           256,
+			"budget.chat_requests":    4,
+			"budget.input_tokens":     36744,
 			"input.value":             "1994年1月21日20点30分 女 南京",
 			"output.value":            "完整回答",
 			"input.messages.preview":  "system prompt",
@@ -72,6 +74,9 @@ func TestBuildRunInspection_ProjectsSafeSpansAndFiltersSensitiveAttrs(t *testing
 		t.Fatalf("spans = %d, want 2", len(inspection.Spans))
 	}
 	rootAttrs := inspection.Spans[0].Attributes
+	if rootAttrs["budget.chat_requests"] != 4 || rootAttrs["budget.input_tokens"] != 36744 {
+		t.Fatal("未显示本轮实际模型用量", rootAttrs)
+	}
 	if rootAttrs["decision_source"] != "cheap_followup_reuse" {
 		t.Fatalf("root decision_source = %v", rootAttrs["decision_source"])
 	}

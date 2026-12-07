@@ -6,6 +6,8 @@ package application
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
 	bazidomain "github.com/observer-mimiron/suanming-agent/internal/specialists/bazi/domain"
@@ -145,7 +147,7 @@ func buildStaticSynthesisPayload(state baziCharterState) map[string]any {
 		},
 		"analysis_plan":    state.AnalysisPlan,
 		"evidence_plan":    state.EvidencePlan,
-		"evidence_bundle":  buildEvidenceBundleView(state.EvidenceBundle, true),
+		"evidence_bundle":  BuildEvidenceBundleView(state.EvidenceBundle, true),
 		"evidence_quality": state.EvidenceQuality,
 		"question":         state.Input.UserQuestion,
 	}
@@ -153,6 +155,7 @@ func buildStaticSynthesisPayload(state baziCharterState) map[string]any {
 
 // buildDynamicSynthesisPayload 生成动态综合模型的最小结构化输入。
 func buildDynamicSynthesisPayload(state baziCharterState) map[string]any {
+	natal, evidence := BuildNatalAssessmentAndEvidence(state)
 	return map[string]any{
 		"input": map[string]any{
 			"core_chart":      buildCoreChartView(state.Input),
@@ -161,9 +164,9 @@ func buildDynamicSynthesisPayload(state baziCharterState) map[string]any {
 			"subject_context": buildBaziSubjectContext(state.Input),
 		},
 		"analysis_plan":    state.AnalysisPlan,
-		"evidence_bundle":  buildEvidenceBundleView(state.EvidenceBundle, true),
+		"evidence_bundle":  evidence,
 		"evidence_quality": state.EvidenceQuality,
-		"static_synthesis": state.StaticSynthesis,
+		"static_synthesis": natal,
 		"question":         state.Input.UserQuestion,
 	}
 }
@@ -183,9 +186,10 @@ func BuildDynamicFactsView(input bazidomain.CharterInput) map[string]any {
 	return buildDynamicFactsView(input)
 }
 
-// BuildEvidenceBundleView projects retrieved citations without exposing retrieval internals.
+// BuildEvidenceBundleView 保留逐句出处、可选的主题关联、非引文片段及冲突，供模型核对。
 func BuildEvidenceBundleView(bundle bazidomain.EvidenceBundle, includeTopics bool) map[string]any {
-	return buildEvidenceBundleView(bundle, includeTopics)
+	view, _ := projectEvidence(bundle, includeTopics)
+	return view
 }
 
 // buildBaziSubjectContext 把 runtime 命盘字段适配给 domain 年龄范围计算器；
@@ -217,23 +221,85 @@ func yearPrefix(value string) int {
 	return year
 }
 
-// buildEvidenceBundleView 将内部证据 bundle 投影为模型可读视图。
-func buildEvidenceBundleView(bundle baziEvidenceBundle, includeTopics bool) map[string]any {
+// sourceQuote 标识指定书、章的逐字引文，同句在不同来源中分别保留。
+type sourceQuote struct {
+	Classic string `json:"classic"`
+	Chapter string `json:"chapter,omitempty"`
+	Quote   string `json:"quote,omitempty"`
+}
+
+// citedPassage 在一段原句上标出它实际支持的主题，同一章中的不同原句可支持不同主题。
+type citedPassage struct {
+	sourceQuote
+	Topics []string `json:"topics,omitempty"`
+}
+
+// projectEvidence 保留全局引文的顺序，并把主题中额外出现的旧材料按稳定顺序追加。
+func projectEvidence(bundle baziEvidenceBundle, includeTopics bool) (map[string]any, map[sourceQuote]int) {
+	passages := make([]citedPassage, 0, len(bundle.Citations))
+	positions := make(map[sourceQuote]int)
+	add := func(citations []baziCitation, topic string) {
+		for _, citation := range citations {
+			quotes := citation.Quotes
+			if len(quotes) == 0 {
+				quotes = []string{""} // 只有出处时保留书章，不补造原句。
+			}
+			for _, quote := range quotes {
+				key := sourceQuote{Classic: citation.Classic, Chapter: citation.Chapter, Quote: quote}
+				pos, exists := positions[key]
+				if !exists {
+					pos = len(passages)
+					positions[key] = pos
+					passages = append(passages, citedPassage{sourceQuote: key})
+				}
+				if topic != "" && !slices.Contains(passages[pos].Topics, topic) {
+					passages[pos].Topics = append(passages[pos].Topics, topic)
+				}
+			}
+		}
+	}
+	add(bundle.Citations, "")
+	if includeTopics {
+		for _, topic := range slices.Sorted(maps.Keys(bundle.TopicBuckets)) {
+			add(bundle.TopicBuckets[topic], topic)
+		}
+	}
 	view := map[string]any{
 		"stage":     bundle.Stage,
-		"citations": append([]baziCitation{}, bundle.Citations...),
+		"citations": passages,
+	}
+	if len(bundle.Background) > 0 {
+		view["background_snippets_not_for_quotation"] = bundle.Background
 	}
 	if len(bundle.Conflicts) > 0 {
 		view["conflicts"] = append([]string{}, bundle.Conflicts...)
 	}
-	if includeTopics && len(bundle.TopicBuckets) > 0 {
-		topics := make(map[string][]baziCitation, len(bundle.TopicBuckets))
-		for topic, citations := range bundle.TopicBuckets {
-			topics[topic] = append([]baziCitation{}, citations...)
-		}
-		view["topic_buckets"] = topics
+	return view, positions
+}
+
+// BuildNatalAssessmentAndEvidence 为岁运模型投影本命结论和当轮引文，保留本命独有来源。
+// 只从发送给模型的副本去掉已收录原句，会话资产和最终报告继续使用原始结论。
+func BuildNatalAssessmentAndEvidence(state bazidomain.CharterState) (bazidomain.StaticSynthesis, map[string]any) {
+	view, positions := projectEvidence(state.EvidenceBundle, true)
+	natal := state.StaticSynthesis
+	if len(natal.Citations) == 0 {
+		return natal, view
 	}
-	return view
+	natal.Citations = make([]baziCitation, 0, len(state.StaticSynthesis.Citations))
+	for _, citation := range state.StaticSynthesis.Citations {
+		remaining := citation
+		remaining.Quotes = nil
+		for _, quote := range citation.Quotes {
+			if _, shared := positions[sourceQuote{citation.Classic, citation.Chapter, quote}]; !shared {
+				remaining.Quotes = append(remaining.Quotes, quote)
+			}
+		}
+		_, sourceListed := positions[sourceQuote{citation.Classic, citation.Chapter, ""}]
+		if len(remaining.Quotes) != 0 || len(citation.Quotes) == 0 && !sourceListed {
+			natal.Citations = append(natal.Citations, remaining)
+		}
+	}
+	return natal, view
 }
 
 // buildCoreChartView 只暴露模型所需的核心命盘和规则事实。

@@ -1,3 +1,5 @@
+// 本文件集中定义知识库各层复用的数值限制，调用处负责执行相应策略。
+// 字符上限按输入长度计量，实际模型的 token 数由服务方确定。
 // ---------------------------------------------------------------------------
 // Shared tuning constants
 // ---------------------------------------------------------------------------
@@ -176,8 +178,7 @@ export const GRAPH_MAX_SCALE = 2.5;
 /**
  * Maximum characters sent to the embedding model per text.
  *
- * 24,000 chars ≈ ~6,000 tokens — safely under the 8,191-token limit of
- * OpenAI's text-embedding-3-small and comparable limits of other providers.
- * Text exceeding this length is truncated before being sent to the model.
+ * 单次和批量嵌入共用此字符上限。中英文的字符与 token 比例不同，
+ * 不能用固定英文比例保证任一提供方的 token 上限。
  */
 export const MAX_EMBED_CHARS = 8_000;

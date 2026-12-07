@@ -317,3 +317,5 @@
 - [四十八、附论杂格取运](ref-bazi-ziping-s048.md) — 四十八、附论杂格 取运
 - [子平真诠评注](ref-bazi-ziping.md) — - [方重审 · 徐乐吾](ref-bazi-ziping-s001.md)
 - [冲突解决规则](spec-bazi-conflict-rules.md) — 1. **S 级内容锁定**：古籍原文不可修改，新增引用需标注版本
+- [紫微斗数全书](ref-ziwei-quanshu.md) — 卷一方法提要目录
+- [十四主星的传统取象（编者提要）](ref-ziwei-quanshu-stars.md) — 卷一各星问答释义

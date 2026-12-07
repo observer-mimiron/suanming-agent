@@ -79,3 +79,18 @@ func TestBuildPromptViewUsesReadableLabelsOnly(t *testing.T) {
 		t.Fatalf("current period view = %#v", view["当前大运"])
 	}
 }
+
+func TestBuildFactCapsuleIncludesEachVisibleCompanionOutsideDayPillar(t *testing.T) {
+	input := FactInput{BaziResult: map[string]any{
+		"dayGan": "壬",
+		"pillars": []map[string]any{
+			{"stem": "壬"}, {"stem": "壬"}, {"stem": "壬"}, {"stem": "乙"},
+		},
+	}}
+	if got := BuildFactCapsule(input).VisibleSameElementStems; len(got) != 2 || got[0] != "壬" || got[1] != "壬" {
+		t.Errorf("visible companions = %v, want 年干壬 and 月干壬", got)
+	}
+	if summary := StrengthEvidenceSummary(map[string]any{"same_element": 3, "strength": "偏强"}); !strings.Contains(summary, "同类透干 2") {
+		t.Errorf("summary counted the day stem as a companion: %s", summary)
+	}
+}

@@ -117,9 +117,8 @@ func (e *Executor) runExecutionPlan(ctx context.Context, sink EventSink, st *sta
 	return aggregateExecutionOutcomes(outcomes, primaryDomain), nil
 }
 
-// dispatchExecutionSteps executes one pending batch and returns every domain
-// outcome. It deliberately does not decide retry or termination; that belongs
-// to the outer graph state machine.
+// dispatchExecutionSteps 把计划确认的咨询问题和同一对象的资料交给各领域，返回本批结果。
+// 补资料轮仍回答原问题；重试和终止由外层图决定。
 func (e *Executor) dispatchExecutionSteps(ctx context.Context, sink EventSink, st *state.SessionState, plan ExecutionPlan, message string, steps []executionStep) ([]executionStepOutcome, error) {
 	if e == nil {
 		return nil, fmt.Errorf("execution plan requires executor")
@@ -147,6 +146,7 @@ func (e *Executor) dispatchExecutionSteps(ctx context.Context, sink EventSink, s
 	}
 
 	outcomes := make([]executionStepOutcome, len(steps))
+	question := plan.consultationQuestion(message)
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
@@ -174,10 +174,11 @@ func (e *Executor) dispatchExecutionSteps(ctx context.Context, sink EventSink, s
 			}
 
 			result, runErr := runner.Run(runCtx, specialists.Request{
-				UserMessage: message,
-				Domain:      step.Domain,
-				Role:        step.Role,
-				Session:     sessionViews[idx],
+				UserMessage:   question,
+				BaziTopicOnly: step.Domain == "bazi" && plan.Route.PolicyHints.BaziTopicOnly && plan.Route.Slots.TimeScope == "",
+				Domain:        step.Domain,
+				Role:          step.Role,
+				Session:       sessionViews[idx],
 				SaveToolResult: func(toolName, resultJSON string) {
 					e.saveToolResult(st, toolName, resultJSON)
 				},

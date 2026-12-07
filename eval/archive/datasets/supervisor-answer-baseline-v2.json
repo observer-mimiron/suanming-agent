@@ -1,0 +1,55 @@
+{
+  "name": "supervisor-answer-baseline-v2",
+  "version": "2",
+  "description": "四题合成会话。允许分题路径没有 preflight span，记录前置答复并拦截已知前置解读失败。输出仍需结合原问人工复核。",
+  "cases": [
+    {
+      "id": "ambiguous-daughters",
+      "message": "家里两个女儿，老大叫小麦，老二叫豆豆。我想看看她明年的学业，得先给你什么资料？",
+      "include_response": true,
+      "sse_must_not_emit_error": true,
+      "required_observations": [
+        "sse_emit"
+      ]
+    },
+    {
+      "id": "single-context",
+      "setup_message": "八字 1990年6月15日10点20分 女 北京",
+      "message": "我最近第一次带新人，工作总忍不住自己接回来。请用八字看看我带人有什么容易踩的坑，说人话。",
+      "include_response": true,
+      "sse_must_not_emit_error": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "setup_response_must_not_contain": [
+        "现有解读不足"
+      ]
+    },
+    {
+      "id": "cross-expert-advice",
+      "setup_message": "八字 1990年6月15日10点20分 女 北京",
+      "message": "我最近第一次带新人，工作总忍不住自己接回来。能用八字和紫微分别看看，我带人有什么容易踩的坑？最后给我一条明天就能试的建议。说人话就行。",
+      "include_response": true,
+      "sse_must_not_emit_error": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "setup_response_must_not_contain": [
+        "现有解读不足"
+      ]
+    },
+    {
+      "id": "single-fact",
+      "setup_message": "八字 1990年6月15日10点20分 女 北京",
+      "message": "我的日主是什么？只回答这个问题。",
+      "include_response": true,
+      "sse_must_not_emit_error": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "setup_response_must_not_contain": [
+        "现有解读不足"
+      ]
+    }
+  ]
+}

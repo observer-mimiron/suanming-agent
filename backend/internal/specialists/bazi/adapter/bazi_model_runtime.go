@@ -11,17 +11,29 @@ import (
 	"strings"
 
 	"github.com/cloudwego/eino/adk"
+	"github.com/observer-mimiron/suanming-agent/internal/intent"
+	"github.com/observer-mimiron/suanming-agent/internal/prompts"
 	"github.com/observer-mimiron/suanming-agent/internal/specialists"
 	baziapplication "github.com/observer-mimiron/suanming-agent/internal/specialists/bazi/application"
 	"github.com/observer-mimiron/suanming-agent/internal/tracing"
 )
 
-// deterministicBaziAnalysisPlan 将有限的写作模板选择收束到代码，避免
-// 模型把“是否需要动态层”判断成不稳定的自由文本任务。
-func deterministicBaziAnalysisPlan(question string) baziAnalysisPlan {
-	q := strings.TrimSpace(question)
+// deterministicBaziAnalysisPlanForScope 将明确的完整分题映射为完整模板，时间和明确专题限定优先。
+func deterministicBaziAnalysisPlanForScope(question string, topicOnly bool, scope string) baziAnalysisPlan {
+	plan := deterministicBaziAnalysisPlan(question, topicOnly)
+	if scope == "full" && plan.WriterTemplate != "year" && !intent.NatalTopicOnly(question, false) {
+		return defaultBaziAnalysisPlan(question)
+	}
+	return plan
+}
+
+// deterministicBaziAnalysisPlan 将实际问题和本轮专题提示映射到现有模板。提问的年份优先于专题提示。
+func deterministicBaziAnalysisPlan(question string, semanticTopicOnly bool) baziAnalysisPlan {
+	q := strings.TrimSpace(intent.WithoutExcludedNatalTiming(question))
 	plan := defaultBaziAnalysisPlan(q)
-	if containsBaziKeyword(q, "今年", "本年", "流年", "大运", "岁运", "近期", "最近", "哪年", "何时") {
+	topicOnly := intent.NatalTopicOnly(q, semanticTopicOnly)
+	requested := intent.RequestedPeriod(q)
+	if !topicOnly && (len(requested.Years) > 0 || requested.Month != "" || containsBaziKeyword(q, "流年", "大运", "岁运", "近期", "最近", "哪年", "何时")) {
 		plan.Mode = "dynamic_focus"
 		plan.RetrievalStage = "dynamic"
 		plan.NeedDynamic = true
@@ -32,7 +44,7 @@ func deterministicBaziAnalysisPlan(question string) baziAnalysisPlan {
 		plan.StageSummary = "已按时间窗口进入岁运分析。"
 		return plan
 	}
-	if containsBaziKeyword(q, "财运", "事业", "婚姻", "感情", "健康", "子女", "用神", "格局", "调候", "什么意思", "什么是", "怎么") &&
+	if topicOnly || containsBaziKeyword(q, "财运", "事业", "婚姻", "感情", "健康", "子女", "用神", "格局", "调候", "什么意思", "什么是", "怎么") &&
 		!containsBaziKeyword(q, "分析八字", "完整", "全面", "整体") {
 		plan.Mode = "topic_focus"
 		plan.RetrievalStage = "static"
@@ -42,6 +54,11 @@ func deterministicBaziAnalysisPlan(question string) baziAnalysisPlan {
 		plan.WriterTemplate = "topic"
 		plan.TopicMode = "analysis"
 		plan.StageSummary = "已按专题问题进入命局分析。"
+		if strings.Contains(q, "格局") && strings.Contains(q, "扶抑") && strings.Contains(q, "调候") {
+			plan.TopicMode = "method_comparison"
+			plan.FocusTopics = []string{"格局取用", "扶抑取用", "调候取用"}
+			plan.StageSummary = "分别核对本命格局、扶抑和调候的取法。"
+		}
 	}
 	return plan
 }
@@ -79,6 +96,7 @@ func normalizeBaziAnalysisPlan(plan baziAnalysisPlan) baziAnalysisPlan {
 		"":                    "",
 		"analysis":            "analysis",
 		"general_analysis":    "analysis",
+		"method_comparison":   "method_comparison",
 		"普通分析":                "analysis",
 		"explain_term":        "explain_term",
 		"term_explain":        "explain_term",
@@ -97,18 +115,17 @@ func normalizeBaziAnalysisPlan(plan baziAnalysisPlan) baziAnalysisPlan {
 	return plan
 }
 
-// buildBaziCharterPrompt 把阶段、问题和确定性输入编码为内层模型提示。
+// buildBaziCharterPrompt 把阶段、原始问题和紧凑编码的事实填入八字任务消息模板。
 func buildBaziCharterPrompt(stage, question string, payload any) string {
-	body, err := json.MarshalIndent(payload, "", "  ")
+	body, err := json.Marshal(payload)
 	if err != nil {
 		body = []byte("{}")
 	}
-	return strings.TrimSpace(fmt.Sprintf(
-		"当前阶段：%s\n用户问题：%s\n\n请依据本阶段职责完成分析并输出。\n\n输入数据：\n%s",
-		stage,
-		question,
-		string(body),
-	))
+	return strings.NewReplacer(
+		"{{stage}}", stage,
+		"{{question}}", question,
+		"{{payload}}", string(body),
+	).Replace(strings.TrimSpace(prompts.BaziStageTaskTemplate))
 }
 
 // runBaziInnerAgentText 运行一次非流式内层 agent，并返回最后一条文本消息。

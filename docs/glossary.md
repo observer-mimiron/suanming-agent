@@ -3,7 +3,7 @@
 > 本文档定义 suanming-agent 项目中核心概念的中英文名称、行为定义、代码位置及与其它概念的关系。
 > 面向学习用途与团队语义统一，按架构层级组织。
 >
-> 最后更新：2026-07-07
+> 最后更新：2026-12-07
 
 ---
 
@@ -13,7 +13,7 @@
 
 **是什么**：会话生命周期外壳。不执行业务逻辑，只做取锁、加载状态、启动 Trace、驱动全流程、收尾持久化。
 
-**定义位置**：[internal/orchestrator/orchestrator.go](../internal/orchestrator/orchestrator.go)
+**定义位置**：[internal/orchestrator/orchestrator.go](../backend/internal/orchestrator/orchestrator.go)
 
 **关联**：持有 `supervisor`（路由审批）、`runtime.Executor`（路由执行）、`state.Store/Locker`（会话持久化）。调用链路：`Orchestrator.Run()` → `supervisor.Approve()` → `runtime.Execute()` → SSE 推送。
 
@@ -28,14 +28,14 @@
 
 ### Supervisor · RouteAdvisor · 路由顾问 / 监督器
 
-**是什么**：路由决策层。接收用户消息和会话状态，产出 `SupervisorDecision`（结构化路由），经三层降级保护始终可工作。
+**是什么**：路由决策层。接收用户消息和会话状态，产出 `SupervisorDecision`（结构化路由），可恢复的格式错误走降级路径，模型服务失败且没有可用路由时结束本轮。
 
-**定义位置**：[internal/supervisor/](../internal/supervisor/)（RouteAdvisor 实现）
-接口在 [internal/orchestrator/orchestrator.go](../internal/orchestrator/orchestrator.go) 中定义为 `RouteAdvisor` 接口。
+**定义位置**：[internal/supervisor/](../backend/internal/supervisor/)（RouteAdvisor 实现）
+接口在 [internal/orchestrator/types.go](../backend/internal/orchestrator/types.go) 中定义为 `RouteAdvisor` 接口。
 
-**关联**：被 `Orchestrator` 调用；产出 `SupervisorDecision` 后经 `Policy Gate` 加工为 `ApprovedRoute`。
+**关联**：被 `Orchestrator` 调用；对需要模型决策的请求，产出 `SupervisorDecision` 后经 `Policy Gate` 校验，再形成 `ApprovedRoute`。
 
-**三层降级**：ADK structured route → textDecide (LLM 文本) → fallbackExtract (规则) → safeFallback (硬编码兜底)
+**三层降级**：ADK structured route → textDecide (LLM 文本) → fallbackExtract (模型聚焦提取) → safeFallback (硬编码兜底)
 
 **注意**：项目中 "Supervisor" 一词容易混淆。当前权威口径里，路由层统一称 `RouteAdvisor`；执行层不再把 `Supervisor Agent` 视为默认主链组件。
 
@@ -45,7 +45,7 @@
 
 **是什么**：ADK 路由引擎。当前固定使用 Eino ADK 实现（`ChatModelAgent` 承载 layer-1 structured route），Go 侧保留 textDecide → fallbackExtract → safeFallback 作为外层降级。
 
-**定义位置**：[internal/supervisor/adk_engine.go](../internal/supervisor/adk_engine.go)
+**定义位置**：[internal/supervisor/adk_engine.go](../backend/internal/supervisor/adk_engine.go)
 
 ---
 
@@ -53,11 +53,11 @@
 
 **是什么**：Go 侧确定性校验层。对 `SupervisorDecision` 做领域白名单过滤、置信度强制澄清、并行硬禁用、资料完整性校验、显式术数 obey，产出 `ApprovedRoute`。
 
-**定义位置**：[internal/policy/gate.go](../internal/policy/gate.go)
+**定义位置**：[internal/policy/gate.go](../backend/internal/policy/gate.go)
 
 **核心规则**：
 - 领域白名单：仅允许 bazi / qimen / ziwei
-- 并行硬禁用：阶段一 `ParallelAllowed` 恒为 false
+- 路由不凭模型的并行建议派发工作。运行时可按已批准的领域计划并行执行
 - 低置信度强制澄清（阈值 0.6）
 - 显式术数 obey：用户说了「用紫微/奇门/八字」→ 强制执行
 
@@ -67,7 +67,7 @@
 
 **是什么**：经 Policy Gate 批准后的执行路线，是 runtime 的主控输入。含 L0 意图、L1 领域、L2 任务、L3 槽位。
 
-**定义位置**：[internal/policy/gate.go](../internal/policy/gate.go)
+**定义位置**：[internal/policy/gate.go](../backend/internal/policy/gate.go)
 
 **关键字段**：`ConversationIntent` / `PrimaryDomain` / `SecondaryDomains` / `TaskIntent` / `Slots` / `PolicyHints` / `NeedsClarification` / `Confidence` / `ParallelAllowed`
 
@@ -79,9 +79,19 @@
 
 **是什么**：负责执行已批准路由的运行时引擎。当前默认主链是 `Manager -> ExecutionPlan -> Prefill -> specialist runner(s) -> final guard`。
 
-**定义位置**：[internal/runtime/executor_entry.go](../internal/runtime/executor_entry.go)
+**定义位置**：[internal/runtime/executor_entry.go](../backend/internal/runtime/executor_entry.go)
 
 **执行流程**：`Execute()` → `BuildExecutionPlan()` → preflight / short-circuit → prefill → `runExecutionPlan()` → final guard
+
+---
+
+### Manager / ExecutionPlan · 咨询主控与执行计划
+
+Manager 决定本轮处理谁、使用哪个版本的资料、需要哪些命盘，以及能否复用旧解读。例如，只问孩子的学业时，已保存的本人八字盘不能满足孩子的排盘要求。[执行计划](../backend/internal/runtime/manager_plan.go)
+
+### AnswerPart / PendingRequest · 分题与待答记录
+
+`AnswerPart` 表达原问里要交付的一项结果，例如两人比较中的一人解读。`PendingRequest` 保存还要选谁或补什么、原问的时间，以及已交付的部分；用户下一轮补资料后可继续原题。[分题合同](../backend/internal/contracts/answer_part.go) · [待答记录](../backend/internal/state/pending_request.go)
 
 ---
 
@@ -89,7 +99,7 @@
 
 **是什么**：在进入 LLM Agent 之前做确定性硬判断。可能的短路：缺少资料时返回澄清提问，不发 Agent。
 
-**定义位置**：[internal/runtime/preflight.go](../internal/runtime/preflight.go)
+**定义位置**：[internal/runtime/preflight.go](../backend/internal/runtime/preflight.go)
 
 **关联**：被 `Executor` 调用，产出可能是短路文本（澄清/缺资料）或放行信号。
 
@@ -99,7 +109,7 @@
 
 **是什么**：Go 代码直接执行排盘/用神/大运等工具链，结果注入 `SessionState` 和 Agent SessionValues。LLM Agent 不接触排盘工具。
 
-**定义位置**：[internal/runtime/executor_prefill.go](../internal/runtime/executor_prefill.go)
+**定义位置**：[internal/runtime/executor_prefill.go](../backend/internal/runtime/executor_prefill.go)
 
 **核心原则**：排盘/用神/大运全部由 Go 确定性执行，不挂载到 Specialist Agent 的工具列表。
 
@@ -111,13 +121,13 @@
 
 **是什么**：LLM Supervisor 的结构化路由原始输出，含四层决策。
 
-**定义位置**：[internal/schemas/supervisor_decision.go](../internal/schemas/supervisor_decision.go)
+**定义位置**：[internal/schemas/supervisor_decision.go](../backend/internal/schemas/supervisor_decision.go)
 
 **四层模型**：
 
 | 层 | 字段 | 含义 |
 |---|---|---|
-| L0 | `ConversationIntent` | 对话意图：consult / clarify / smalltalk / meta_help / switch_topic |
+| L0 | `ConversationIntent` | 对话意图：consult / clarify / smalltalk / meta_help / explain_concept / switch_topic |
 | L1 | `PrimaryDomain` + `SecondaryDomains` | 主/辅领域：bazi / qimen / ziwei |
 | L2 | `TaskIntent` | 任务意图：collect_profile / interpret_chart / fortune_followup / timing_followup / cross_domain_consult |
 | L3 | `Slots` + `PolicyHints` | 槽位（出生资料、咨询主题、时间范围）与策略提示（奇门模式、资料要求） |
@@ -126,9 +136,9 @@
 
 ### ConversationIntent · 对话意图 (L0)
 
-**是什么**：本轮对话的宏观目的。取值：`consult`（咨询）、`clarify`（澄清）、`smalltalk`（闲聊）、`meta_help`（关于系统本身的帮助）、`switch_topic`（切换话题）。
+**是什么**：本轮对话的宏观目的。取值：`consult`（咨询）、`clarify`（澄清）、`smalltalk`（闲聊）、`meta_help`（关于系统本身的帮助）、`explain_concept`（术语解释）、`switch_topic`（切换话题）。
 
-**定义位置**：[internal/schemas/supervisor_decision.go](../internal/schemas/supervisor_decision.go)
+**定义位置**：[internal/schemas/supervisor_decision.go](../backend/internal/schemas/supervisor_decision.go)
 
 ---
 
@@ -147,7 +157,7 @@
 
 **是什么**：本领域内的具体任务。当前八字任务：`collect_profile`、`amend_profile`、`direct_bazi`、`interpret_chart`、`fortune_followup`、`timing_followup`、`cross_domain_consult`。
 
-**定义位置**：[internal/schemas/supervisor_decision.go](../internal/schemas/supervisor_decision.go)
+**定义位置**：[internal/schemas/supervisor_decision.go](../backend/internal/schemas/supervisor_decision.go)
 
 ---
 
@@ -155,9 +165,9 @@
 
 **是什么**：从用户消息中提取的结构化槽位值。
 
-**定义位置**：[internal/schemas/supervisor_decision.go](../internal/schemas/supervisor_decision.go)
+**定义位置**：[internal/schemas/supervisor_decision.go](../backend/internal/schemas/supervisor_decision.go)
 
-**字段**：`Profile`（出生资料 map）、`QuestionText`（咨询问题原文）、`TimeScope`（时间范围）、`TargetSubject`（咨询主题，如婚姻/事业）、`Language`（语言）
+**字段**：`Profile`（出生资料 map）、`QuestionText`（咨询问题原文）、`TimeScope`（时间范围）、`TargetSubject`（路由提议的咨询目标，对象须由主控结合会话绑定）、`Language`（语言）
 
 ---
 
@@ -165,17 +175,17 @@
 
 **是什么**：通知 Policy Gate 的可选行为标志，不定义在 L0-L3 框架内但参与路由控制。
 
-**定义位置**：[internal/schemas/supervisor_decision.go](../internal/schemas/supervisor_decision.go)
+**定义位置**：[internal/schemas/supervisor_decision.go](../backend/internal/schemas/supervisor_decision.go)
 
-**关键字段**：`NeedsKnowledge`、`NeedsQimen`、`QimenMode`（none / primary / supplement）、`ProfileRequirement`（none / partial / full）、`CanReuseSessionProfile`、`CanReuseCachedResult`
+**关键字段**：`NeedsKnowledge`、`NeedsQimen`、`QimenMode`（none / primary / supplement）、`ProfileRequirement`（文本路由合同允许 none / full）、`CanReuseSessionProfile`、`CanReuseCachedResult`
 
 ---
 
-### NormalizeApprovedRoute · 路由标准化（确定性纠偏）
+### normalizeApprovedRoute · 路由标准化（确定性纠偏）
 
-**是什么**：Policy 层面的确定性修正逻辑。检测用户是否显式指定术数方法（八字/紫微/奇门），强制纠偏主领域；检测 collect_profile 已满足时自动升级为 amend_profile 或 fortune_followup。
+**是什么**：路由审批中的确定性修正逻辑。检测用户是否显式指定术数方法（八字/紫微/奇门），强制纠偏主领域；检测 collect_profile 已满足时自动升级为 amend_profile 或 fortune_followup。
 
-**定义位置**：[internal/supervisor/approved_route.go](../internal/supervisor/approved_route.go)
+**定义位置**：[internal/supervisor/approved_route.go](../backend/internal/supervisor/approved_route.go)
 
 ---
 
@@ -183,9 +193,9 @@
 
 **是什么**：Agent 运行完成后对输出做 contract 校验。若 PrimaryDomain=qimen 但没有 QimenResult，或 PrimaryDomain=ziwei 但没有 ZiWeiResult → 阻止输出最终结论。
 
-**定义位置**：[internal/runtime/executor_entry.go](../internal/runtime/executor_entry.go) 的 `guardFinalAnswerWithPlan` 调用点
+**定义位置**：[internal/runtime/executor_entry.go](../backend/internal/runtime/executor_entry.go) 的 `guardFinalAnswerWithPlan` 调用点
 
-**关联**：在 `agentEventBridge` 后调用，是最终回答的最后一道门。
+**关联**：在领域执行图返回后核对资产和最终文本。分题咨询另由主控逐项核验。
 
 ---
 
@@ -193,16 +203,16 @@
 
 ### Specialist Agent · 领域专家 Agent
 
-**是什么**：各命理领域的专家 LLM Agent。拥有领域知识、检索工具，负责单领域分析流程。当前有三个：`bazi_specialist`、`qimen_specialist`、`ziwei_specialist`。
+**是什么**：完成八字、奇门或紫微领域任务的执行单元。可使用领域模型、确定性盘面和受控知识检索，最终答复由主控交付。
 
 **定义位置**：
-- [internal/specialists/bazi/specialist.go](../internal/specialists/bazi/specialist.go)
-- [internal/specialists/qimen/specialist.go](../internal/specialists/qimen/specialist.go)
-- [internal/specialists/ziwei/adapter/config.go](../internal/specialists/ziwei/adapter/config.go)
+- [internal/specialists/bazi/specialist.go](../backend/internal/specialists/bazi/specialist.go)
+- [internal/specialists/qimen/adapter/config.go](../backend/internal/specialists/qimen/adapter/config.go)
+- [internal/specialists/ziwei/adapter/config.go](../backend/internal/specialists/ziwei/adapter/config.go)
 
 **工具限制**：Specialist 只挂载 `knowledge_catalog` 和 `knowledge_search`。排盘/用神/大运由 prefill 确定性执行。
 
-**Instruction 来源**：基础指令从 [prompts/interpret.md](../prompts/interpret.md) 加载，运行时由 `AgentBuilder.BuildSpecialist()` 注入出生资料、命盘数据块、当前日期等上下文。
+**Instruction 来源**：各领域分别从[项目提示词](../backend/internal/prompts/)加载基础指令，运行时由 `AgentBuilder.BuildSpecialist()` 注入出生资料、命盘数据块、当前日期等上下文。
 
 ---
 
@@ -210,9 +220,9 @@
 
 **是什么**：runtime 调用领域 Agent 的有界执行接口。由 Go 侧按 `ExecutionPlan.Domains` 决定触发哪些 runner，而不是把调度权交给额外的执行 supervisor。
 
-**定义位置**：[internal/specialists/runner.go](../internal/specialists/runner.go)、[internal/runtime/specialist_runner.go](../internal/runtime/specialist_runner.go)
+**定义位置**：[internal/specialists/runner.go](../backend/internal/specialists/runner.go)、[internal/runtime/specialist_runner.go](../backend/internal/runtime/specialist_runner.go)
 
-**当前实现**：`ADKSpecialistRunner`（ADK 专家执行器）直接运行单个 Specialist Agent，并把结果回收成 `specialists.Result`（领域结构化结果）。
+**当前实现**：八字主线运行领域内部图，辅助角色使用 ADK；奇门先核对当前问时盘，普通解读委托 ADK；紫微注册 ADK 执行器。各领域向主控返回 `specialists.Result`。[装配入口](../backend/internal/container/container.go)
 
 ---
 
@@ -220,7 +230,7 @@
 
 **是什么**：运行时动态构建 Specialist Agent 的工具。负责把基础指令、会话里的命盘/资料上下文，以及知识检索工具装配成可运行的领域 Agent。
 
-**定义位置**：[internal/runtime/agent_route.go](../internal/runtime/agent_route.go)
+**定义位置**：[internal/runtime/agent_route.go](../backend/internal/runtime/agent_route.go)
 
 **核心方法**：`BuildSpecialist()`（构建单个 Specialist Agent）
 
@@ -230,7 +240,7 @@
 
 **是什么**：消费 ADK 的异步事件流，桥接到 SSE。负责区分领域正文与普通工具结果、解析 XML 标签（analysis/response）、检测排盘结果自动推送命盘卡牌。
 
-**定义位置**：[internal/runtime/event_bridge.go](../internal/runtime/event_bridge.go)
+**定义位置**：[internal/runtime/event_bridge.go](../backend/internal/runtime/event_bridge.go)
 
 **核心逻辑**：
 - `isSpecialistTool()`：通过 `_specialist` 后缀区分领域专家节点和普通 Tool
@@ -243,15 +253,15 @@
 
 **是什么**：领域专家的静态元数据，包含领域名、Agent 名、描述、基础指令、工具列表。由各 specialist 包注册到 Registry。
 
-**定义位置**：[internal/specialists/types.go](../internal/specialists/types.go)
+**定义位置**：[internal/specialists/types.go](../backend/internal/specialists/types.go)
 
 ---
 
 ### Specialist Registry · 领域专家注册表
 
-**是什么**：按注册顺序保存所有领域专家 Config，供 AgentBuilder 构建 AgentTool 列表。
+**是什么**：按领域注册配置与 Runner。运行时通过 `RunnerFor(domain)` 查找获准执行的专家。
 
-**定义位置**：[internal/specialists/types.go](../internal/specialists/types.go)
+**定义位置**：[internal/specialists/types.go](../backend/internal/specialists/types.go)
 
 ---
 
@@ -259,7 +269,7 @@
 
 **是什么**：领域专家返回的结构化契约，包含分析摘要、结构化数据、证据引用、后续追问。
 
-**定义位置**：[internal/schemas/domain_result.go](../internal/schemas/domain_result.go)
+**定义位置**：[internal/schemas/domain_result.go](../backend/internal/schemas/domain_result.go)
 
 ---
 
@@ -269,7 +279,7 @@
 
 **是什么**：单个会话的完整持久化状态。Go runtime 持有所有权，LLM 只能建议更新，不能直接写。
 
-**定义位置**：[internal/state/session.go](../internal/state/session.go)
+**定义位置**：[internal/state/session.go](../backend/internal/state/session.go)
 
 **关键字段**：
 
@@ -277,9 +287,12 @@
 |---|---|
 | `SessionID` | 会话标识 |
 | `Profile` | 出生资料 {year, month, day, hour, gender, ...} |
-| `BaziResult` | bazi_calc 排盘结果 |
-| `QimenResult` | qimen_dunjia 排盘结果 |
-| `ZiWeiResult` | ziwei_calc 排盘结果 |
+| `Subjects / ProfileRevisions / Cases / Assets` | 人物、资料版本、问事与资产的归属记录 |
+| `ActiveFocus` | 本轮选中的人物、资料版本或问事 |
+| `Pending` | 待补资料或待选人的原问及已交付部分 |
+| `BaziResult` | 当前活动八字盘的兼容投影 |
+| `QimenResult` | 当前活动奇门盘的兼容投影 |
+| `ZiWeiResult` | 当前活动紫微盘的兼容投影 |
 | `Routing` | 上一轮路由快照 |
 | `RecentTurns` | 最近 N 轮对话（MaxRecentTurns=30） |
 | `RunningSummary` | 溢出窗口的滚动摘要 |
@@ -292,7 +305,7 @@
 
 **是什么**：写入 SessionState 的上一次路由决策摘要，供下一轮路由参考。
 
-**定义位置**：[internal/state/session.go](../internal/state/session.go)
+**定义位置**：[internal/state/session.go](../backend/internal/state/session.go)
 
 **字段**：`ConversationIntent`、`PrimaryDomain`、`SecondaryDomains`、`TaskIntent`、`QimenMode`、`AwaitingClarification`、`Confidence`、`TimeScope`、`TargetSubject`
 
@@ -302,15 +315,15 @@
 
 **是什么**：聚合各领域独立状态（BaziState / QimenState / ZiWeiState）。每个领域拥有自己的结果缓存和复用规则。
 
-**定义位置**：[internal/state/session.go](../internal/state/session.go)
+**定义位置**：[internal/state/session.go](../backend/internal/state/session.go)
 
 ---
 
 ### RecentTurns · 最近对话
 
-**是什么**：会话内最近多轮对话的保留窗口（最大 30 条 Turn）。超出的内容滚动合并到 RunningSummary。
+**是什么**：会话内最近多轮对话的保留窗口（最大 30 条 Turn）。窗口溢出时尝试更新 RunningSummary，摘要失败则放回原文。
 
-**定义位置**：[internal/state/session.go](../internal/state/session.go)
+**定义位置**：[internal/state/session.go](../backend/internal/state/session.go)
 
 ---
 
@@ -318,7 +331,7 @@
 
 **是什么**：上下文窗口溢出后的增量摘要。超出 RecentTurns 的历史对话通过摘要合并，失败不丢历史。
 
-**定义位置**：[internal/state/session.go](../internal/state/session.go)
+**定义位置**：[internal/state/session.go](../backend/internal/state/session.go)
 
 ---
 
@@ -326,9 +339,9 @@
 
 **是什么**：记录当前「引导式对话」的进度（引导到哪一步 + 少量复用信息）。不负责决定如何迁移，只保存状态。
 
-**定义位置**：[internal/state/session.go](../internal/state/session.go)
+**定义位置**：[internal/state/session.go](../backend/internal/state/session.go)
 
-**关联**：与 [internal/runtime/guidance_gate.go](../internal/runtime/guidance_gate.go) 配合使用，后者通过 hard gate 判断本轮是否允许进入/继续 guidance。
+**关联**：与 [internal/runtime/guidance_gate.go](../backend/internal/runtime/guidance_gate.go) 配合使用，后者通过 hard gate 判断本轮是否允许进入/继续 guidance。
 
 ---
 
@@ -336,7 +349,7 @@
 
 **是什么**：一轮对话中的一条消息（用户或助手），包含 role、content、timestamp。
 
-**定义位置**：[internal/state/session.go](../internal/state/session.go)
+**定义位置**：[internal/state/session.go](../backend/internal/state/session.go)
 
 ---
 
@@ -346,7 +359,7 @@
 
 **是什么**：统一注册所有命理工具，通过 `adapter.go` 适配为 Eino BaseTool。
 
-**定义位置**：[internal/tools/](../internal/tools/)；适配器在 [internal/runtime/adapter.go](../internal/runtime/adapter.go)
+**定义位置**：[internal/tools/](../backend/internal/tools/)；适配器在 [internal/runtime/adapter.go](../backend/internal/runtime/adapter.go)
 
 ---
 
@@ -354,7 +367,7 @@
 
 **是什么**：确定性工具，排四柱命盘（含严格子正换日、太阳时校正、神煞）。由 prefill 阶段执行，不挂到 Specialist Agent。
 
-**关联**：底层引擎是 [lunar-go](https://github.com/nicholasciang/lunar-go) 的项目远程 fork，用于固化严格 `子正换日` 下“日柱与时柱同口径换日”的八字规则。
+**关联**：底层引擎是 [lunar-go](../backend/go.mod) 的项目远程 fork，用于固化严格 `子正换日` 下“日柱与时柱同口径换日”的八字规则。
 
 ---
 
@@ -392,19 +405,13 @@
 
 ### knowledge_search · 知识检索
 
-**是什么**：MCP 连接 Yopedia 知识库检索古籍原文。返回 passages 数组（content + source）。Go adapter 层硬控每轮最多 3 次调用。
-
-**挂载于**：Specialist Agent 的工具列表。降级路径：MCP 不可用 → REST API `/api/wiki/search` fallback。
+**是什么**：Go 工具调用知识库的 `GET /api/wiki/retrieve`，把结果整理为 `passages`。每项有片段和来源，有可用短引文时还会带上 `quote`。成功但未命中时列表为空，网络或服务失败由调用方按错误类型处理。[检索客户端](../backend/internal/mcp/client.go)
 
 ---
 
 ### MCP · Model Context Protocol
 
-**是什么**：连接本地 Yopedia 知识库的传输协议。Go 后端通过 MCP HTTP client 调知识库服务（:3100）。
-
-**定义位置**：[internal/mcp/client.go](../internal/mcp/client.go)
-
----
+**是什么**：供外部客户端调用工具的协议。知识库提供[独立 MCP 服务](../knowledge/src/mcp.ts)；聊天后端使用 `KNOWLEDGE_MCP_URL` 指定的 HTTP 地址查目录和正文。
 
 ### RAG · Retrieval-Augmented Generation · 检索增强生成
 
@@ -416,7 +423,7 @@
 
 ### Yopedia · 知识库引擎
 
-**是什么**：项目使用的本地 Wiki 知识库。suanming-agent 的独立实例运行在端口 3100（与 lisense 知识库 3000 端口隔离）。已导入 19 个页面，涵盖古籍原文、八字基础、格局用神等模块。
+**是什么**：项目使用的本地 Wiki 知识库。本项目开发端口为 3100。可查资料、原文和提要见[知识库目录](../knowledge/wiki/index.md)。
 
 ---
 
@@ -426,7 +433,7 @@
 
 **是什么**：一次对话轮次的完整链路追踪记录。本地 `logs/traces/` 的唯一落盘 envelope，也是 RunInspection 的事实来源。
 
-**定义位置**：[internal/tracing/turn_trace.go](../internal/tracing/turn_trace.go)
+**定义位置**：[internal/tracing/turn_trace.go](../backend/internal/tracing/turn_trace.go)
 
 **组成**：`TraceID` + `SessionID` + `TurnType` + `UserMessage` + `Spans[]TraceSpan`（子 span 列表）
 
@@ -436,7 +443,7 @@
 
 **是什么**：追踪中的一个工作单元。有 5 种 Kind：AGENT / CHAIN / TOOL / RETRIEVER / LLM。包含 SpanID、ParentSpanID、Name、Status、DurationMs、InputPreview、OutputPreview、Error、Attributes。
 
-**定义位置**：[internal/tracing/turn_trace.go](../internal/tracing/turn_trace.go)
+**定义位置**：[internal/tracing/turn_trace.go](../backend/internal/tracing/turn_trace.go)
 
 ---
 
@@ -444,7 +451,7 @@
 
 **是什么**：TurnTrace 面向聊天页的白名单排障投影。它承载 trace_id、runtime 摘要、确定性诊断、span tree 和 span detail，帮助定位路由、资料、检索、领域 Agent、合同护栏或 SSE 传输问题。
 
-**定义位置**：[internal/tracing/run_inspection.go](../internal/tracing/run_inspection.go)
+**定义位置**：[internal/tracing/run_inspection.go](../backend/internal/tracing/run_inspection.go)
 
 ---
 
@@ -452,7 +459,7 @@
 
 **是什么**：Eino 框架的 callback 机制，自动记录 ChatModel、Tool、Retriever 三类低层事件 span 到 TurnTrace 和 OTel。
 
-**定义位置**：[internal/tracing/eino_callback.go](../internal/tracing/eino_callback.go)
+**定义位置**：[internal/tracing/eino_callback.go](../backend/internal/tracing/eino_callback.go)
 
 ---
 
@@ -460,7 +467,7 @@
 
 **是什么**：OpenTelemetry GenAI Semantic Conventions 兼容的 span/attribute 映射，作为对外标准面。通过可选 OTLP exporter 镜像到外部 backend（默认关闭）。
 
-**定义位置**：[internal/tracing/otel_bridge.go](../internal/tracing/otel_bridge.go) + [internal/tracing/otel_export.go](../internal/tracing/otel_export.go)
+**定义位置**：[internal/tracing/otel_bridge.go](../backend/internal/tracing/otel_bridge.go) + [internal/tracing/otel_export.go](../backend/internal/tracing/otel_export.go)
 
 **环境变量**：`OTEL_ENABLED`、`OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`、`OTEL_EXPORTER_OTLP_HEADERS` 等。
 
@@ -480,7 +487,7 @@
 
 **是什么**：Go 后端 → Vue 前端的实时推送协议。6 种结构化事件，前端按类型渲染为不同 UI 组件。
 
-**定义位置**：[internal/sse/writer.go](../internal/sse/writer.go)
+**定义位置**：[internal/sse/writer.go](../backend/internal/sse/writer.go)
 
 ---
 
@@ -488,10 +495,10 @@
 
 | 类型 | 含义 | 前端渲染 |
 |------|------|----------|
-| `thinking` | 内部思考过程（supervisor 推理 + analysis 段） | ThinkingSegment |
+| `thinking` | 处理进度和工具阶段说明 | ThinkingSegment |
 | `tool_call` | 工具调用事件与结果 | ToolCallSegment |
 | `component` | 结构化组件（命盘卡片 / 过程面板 / 执行链路） | 对应 component 渲染器 |
-| `text` | 流式回答文本 | 正文内容 |
+| `text` | 本轮用户可见的回答正文 | 正文内容 |
 | `error` | 错误信息 | 错误提示 |
 | `done` | 本轮结束 | 停止 loading |
 
@@ -501,15 +508,15 @@
 
 **是什么**：SSE 事件输出的抽象接口。Orchestrator 和 Runtime 通过它对前端推送事件。
 
-**定义位置**：[internal/orchestrator/orchestrator.go](../internal/orchestrator/orchestrator.go)
+**定义位置**：[internal/runtime/event.go](../backend/internal/runtime/event.go)
 
 ---
 
 ### XML 标签格式 (analysis / response)
 
-**是什么**：LLM 输出的结构化 XML 标签。`<analysis>` 段为内部推理（走 thinking 事件），`<response>` 段为最终回答（走 text 事件）。
+**是什么**：部分 ADK 专家输出的文本标记。事件桥将 `<analysis>` 与候选答复 `<response>` 分开，主控核验后发送正文。
 
-**解析位置**：[internal/runtime/event_bridge.go](../internal/runtime/event_bridge.go)
+**解析位置**：[internal/runtime/event_output.go](../backend/internal/runtime/event_output.go)
 
 ---
 
@@ -531,7 +538,7 @@
 
 **是什么**：CloudWeGo 开源的 Go 语言 LLM 应用框架，提供组件（ChatModel/Tool/Embedding/Retriever）、编排（Graph/Chain/Workflow）和 Agent 开发套件（ADK）。
 
-**在项目中的角色**：当前承担 ChatModel 底座（Phase 1）、route engine（Phase 3）、callback tracing（Phase 5A/5B）。Graph 编排推迟到后续阶段。
+**在项目中的角色**：提供模型接口、路由与专家 Agent、回调追踪，以及外层执行图和八字领域图。
 
 ---
 
@@ -551,7 +558,7 @@
 
 ### BaseTool · Eino 工具接口
 
-**是什么**：Eino 框架的标准工具接口。Go 工具通过 [internal/runtime/adapter.go](../internal/runtime/adapter.go) 适配为 BaseTool。
+**是什么**：Eino 框架的标准工具接口。Go 工具通过 [internal/runtime/adapter.go](../backend/internal/runtime/adapter.go) 适配为 BaseTool。
 
 ---
 
@@ -565,7 +572,7 @@
 
 **是什么**：开源八字排盘库。提供公历→农历转换、天干地支、节气排盘等功能。项目八字引擎的核心依赖；当前项目使用远程 fork 固化严格 `子正换日` 规则。
 
-**选择原因**：开源成熟方案，不自研。
+**选择原因**：项目通过 Go 模块的 `replace` 指定所用分支版本，具体版本见 [go.mod](../backend/go.mod)。
 
 ---
 
@@ -581,13 +588,13 @@
 
 ---
 
-## 九、演进概念（规划中 / 部分实施）
+## 九、编排与检索
 
 ### Graph 编排 · Eino compose.Graph
 
-**是什么**：用 Eino 的 compose.Graph 承载显式 Go 侧控制流。当前已经用于 orchestration 主骨架（preflight / prefill / agent / guard），后续再决定是否继续细化更多节点。
+**是什么**：用 Eino 的 compose.Graph 承载显式 Go 侧控制流。外层图决定预检后要澄清、准备命盘、派发专家还是结束；八字主线另有领域图。
 
-**当前拓扑**：`[Preflight] → [Prefill] → [Agent/ExecutionPlan Dispatch] → [Final Guard]`
+**当前拓扑**：外图通过 `decide_next` 选择下一步，派发结果经 `aggregate` 汇总；图返回后执行最终保护。[图的注册与边](../backend/internal/runtime/orchestration_graph.go)
 
 ---
 
@@ -595,7 +602,7 @@
 
 **是什么**：在 controlled retrieval（Go 强制预算和来源边界）基础上，增加 evidence planning（模型表达缺失证据）、retrieval quality check（证据质量评估）、conditional reflection（仅在证据弱/冲突时触发多步反思）。
 
-**当前状态**：设计已完成，待实施。
+**八字取证**：证据规划器最多提出两条初检查询；需要补证时最多追加一条。实际检索片段及出处交给领域解读。[取证实现](../backend/internal/specialists/bazi/adapter/bazi_evidence_runtime.go)
 
 ---
 
@@ -603,7 +610,7 @@
 
 **是什么**：conversation guidance 的状态机。当用户没有明确的咨询目标时，引导式对话帮助用户选择咨询方向。
 
-**定义位置**：`ShouldEnterGuidance()` 在 [internal/runtime/guidance_gate.go](../internal/runtime/guidance_gate.go)；`GuidanceState` 在 [internal/state/session.go](../internal/state/session.go)
+**定义位置**：`ShouldEnterGuidance()` 在 [internal/runtime/guidance_gate.go](../backend/internal/runtime/guidance_gate.go)；`GuidanceState` 在 [internal/state/session.go](../backend/internal/state/session.go)
 
 ---
 
@@ -611,7 +618,7 @@
 
 **是什么**：语义分离的两个判断：`HasTimingFocus` 是 scope+intent 双条件判断（供 guidance_gate 用），`ContainsTimingKeyword` 是宽松关键词匹配（供 supervisor 用）。两者不可混用。
 
-**定义位置**：[internal/intent](../internal/intent/) 包。
+**定义位置**：[internal/intent](../backend/internal/intent/) 包。
 
 ---
 
@@ -636,7 +643,9 @@ flowchart TD
     PG --> AR["ApprovedRoute<br/>已批准路由"]
     AR --> EX["Executor<br/>运行时执行"]
 
-    EX --> PF1["Preflight<br/>短路检查"]
+    EX -->|分题或补资料| AS["按人物、资料版本和问题逐项验收"]
+    AS --> SSE
+    EX -->|领域计划| PF1["Preflight<br/>短路检查"]
     PF1 -->|短路| CL["澄清/缺资料"]
     PF1 -->|放行| PF2["Prefill<br/>确定性排盘链"]
     PF2 --> DP["ExecutionPlan Dispatch<br/>manager-owned"]
@@ -681,7 +690,7 @@ flowchart TD
 | 最近对话 | RecentTurns |
 | 滚动摘要 | RunningSummary |
 | 契约门 / 后置校验 | Contract Gate |
-| 路由标准化 | NormalizeApprovedRoute |
+| 路由标准化 | normalizeApprovedRoute |
 | 轮次追踪 | TurnTrace |
 | 追踪子段 | TraceSpan |
 | 单轮运行诊断 | RunInspection |

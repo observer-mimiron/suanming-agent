@@ -6,8 +6,12 @@ package presentation
 
 import "strings"
 
+// buildPresentationTopicDirectConclusion 优先展示专门回答，使用格局判断时沿用其已验收的定性。
 func buildPresentationTopicDirectConclusion(state FinalReplyInput) string {
 	if text := strings.TrimSpace(state.StaticSynthesis.TopicDirectAnswer); text != "" {
+		if text == strings.TrimSpace(state.StaticSynthesis.PatternOutcome) {
+			return topicPatternVerdict(state.StaticSynthesis)
+		}
 		return text
 	}
 	switch normalizedTopicMode(state.AnalysisPlan.TopicMode) {
@@ -17,7 +21,7 @@ func buildPresentationTopicDirectConclusion(state FinalReplyInput) string {
 	// 普通结构追问没有单独 topic claim 时，直接回答必须仍来自已通过
 	// 静态合同的命局结论；不能把“缺少专用字段”展示成“没有裁断”。
 	if text := firstDisplayText(
-		state.StaticSynthesis.PatternOutcome,
+		topicPatternVerdict(state.StaticSynthesis),
 		state.StaticSynthesis.MainAxis,
 		state.StaticSynthesis.TopicFocusAnswer,
 	); text != "" {
@@ -64,8 +68,18 @@ func buildPresentationTopicFrameText(state FinalReplyInput) string {
 	return firstDisplayText(state.StaticSynthesis.MainAxis, "本轮未形成结构框架裁断。")
 }
 
+// topicPatternVerdict 将已明确标为待定的格局解释作为假设展示。旧记录缺少定性时保留原文字意。
+func topicPatternVerdict(static StaticSynthesis) string {
+	verdict := strings.TrimSpace(static.PatternOutcome)
+	if verdict != "" && strings.TrimSpace(static.PatternEvaluation) == "暂不定评" {
+		return "格局成败还未确定。如果这个格局成立，“" + strings.TrimSuffix(verdict, "。") + "”才是可供参考的解释。"
+	}
+	return verdict
+}
+
+// buildPresentationTopicRouteText 为术语位置说明提供带有原判定边界的路线说明。
 func buildPresentationTopicRouteText(state FinalReplyInput) string {
-	return firstDisplayText(state.StaticSynthesis.PatternOutcome, "本轮未形成结构路线裁断。")
+	return firstDisplayText(topicPatternVerdict(state.StaticSynthesis), "本轮未形成结构路线裁断。")
 }
 
 func buildPresentationTopicExplainPosition(state FinalReplyInput) string {

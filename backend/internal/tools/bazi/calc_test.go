@@ -5,6 +5,7 @@ package bazi
 
 import (
 	"context"
+	"slices"
 	"testing"
 )
 
@@ -603,6 +604,30 @@ func TestBaziCalc_ExposesSubShiShenFromHiddenStems(t *testing.T) {
 	assertSubShiShen("月柱", []string{"伤官"})
 	assertSubShiShen("日柱", []string{"食神", "偏财", "比肩"})
 	assertSubShiShen("时柱", []string{"正印", "劫财"})
+}
+
+func TestBaziCalc_HiddenStemsAndTenGodsUseChartRuleOrder(t *testing.T) {
+	raw, err := (&CalcTool{}).Execute(context.Background(), map[string]any{
+		"year": float64(1993), "month": float64(1), "day": float64(18),
+		"hour": float64(10), "minute": float64(20), "gender": "女",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pillars := raw.(map[string]any)["pillars"].([]map[string]any)
+	for _, tc := range []struct {
+		pillar      int
+		branch      string
+		stems, gods []string
+	}{
+		{1, "丑", []string{"己", "辛", "癸"}, []string{"比肩", "食神", "偏财"}},
+		{3, "巳", []string{"丙", "戊", "庚"}, []string{"正印", "劫财", "伤官"}},
+	} {
+		p := pillars[tc.pillar]
+		if p["branch"] != tc.branch || !slices.Equal(p["hideGan"].([]string), tc.stems) || !slices.Equal(p["subShiShen"].([]string), tc.gods) {
+			t.Errorf("%s hidden stems = %v, ten gods = %v", p["branch"], p["hideGan"], p["subShiShen"])
+		}
+	}
 }
 
 func TestBaziCalcInvalidYear(t *testing.T) {

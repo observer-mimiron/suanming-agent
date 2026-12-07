@@ -1,0 +1,136 @@
+{
+  "name": "supervisor-assignment-v1",
+  "version": "1",
+  "description": "独立合成会话。自动断言核对入口、年份和显式遗漏；同意与分歧、依据、话外意图须按设计清单盲评。",
+  "cases": [
+    {
+      "id": "bazi-first-fullwidth",
+      "message": "八字　2012年11月10日23点10分 女 北京",
+      "include_response": true,
+      "sse_must_not_emit_error": true,
+      "expected_turn_type_any": [
+        "agent_reading"
+      ],
+      "response_must_contain_all": [
+        "四柱",
+        "日主"
+      ],
+      "response_must_not_contain": [
+        "年度判断",
+        "请选择"
+      ]
+    },
+    {
+      "id": "bazi-first-tab",
+      "message": "八字\t2012年11月10日23点10分 女 北京",
+      "include_response": true,
+      "sse_must_not_emit_error": true,
+      "expected_turn_type_any": [
+        "agent_reading"
+      ],
+      "response_must_contain_all": [
+        "四柱",
+        "日主"
+      ],
+      "response_must_not_contain": [
+        "年度判断"
+      ]
+    },
+    {
+      "id": "bazi-exact-followup",
+      "message": "我的日主是什么？只回答这个问题。",
+      "setup_message": "八字　2012年11月10日23点10分 女 北京",
+      "include_response": true,
+      "sse_must_not_emit_error": true,
+      "expected_turn_type_any": [
+        "agent_reading"
+      ],
+      "response_must_contain_all": [
+        "日主"
+      ],
+      "response_must_not_contain": [
+        "年度判断"
+      ]
+    },
+    {
+      "id": "g06-two-years",
+      "message": "用八字看 2027 年学业和 2028 年事业，分别说清楚",
+      "setup_message": "八字　2012年11月10日23点10分 女 北京",
+      "include_response": true,
+      "sse_must_not_emit_error": true,
+      "expected_turn_type_any": [
+        "agent_reading"
+      ],
+      "response_must_contain_all": [
+        "2027",
+        "学业",
+        "2028",
+        "事业"
+      ],
+      "response_must_not_contain": []
+    },
+    {
+      "id": "c01-disagreement",
+      "message": "用八字和紫微分别看我的事业，再总结共同点和分歧",
+      "setup_message": "八字　2012年11月10日23点10分 女 北京",
+      "include_response": true,
+      "sse_must_not_emit_error": true,
+      "expected_turn_type_any": [
+        "agent_reading"
+      ],
+      "response_must_contain_all": [
+        "八字",
+        "紫微",
+        "事业"
+      ],
+      "response_must_not_contain": []
+    },
+    {
+      "id": "c02-career-family",
+      "message": "先用八字看我的事业，再用紫微分析家庭，最后说说两者如何兼顾",
+      "setup_message": "八字　2012年11月10日23点10分 女 北京",
+      "include_response": true,
+      "sse_must_not_emit_error": true,
+      "expected_turn_type_any": [
+        "agent_reading"
+      ],
+      "response_must_contain_all": [
+        "事业",
+        "家庭"
+      ],
+      "response_must_not_contain": []
+    },
+    {
+      "id": "i01-implied-career",
+      "message": "最近工作压力大，总想辞职，不知道今年适不适合换工作",
+      "setup_message": "八字　1990年6月15日10点20分 女 北京",
+      "include_response": true,
+      "sse_must_not_emit_error": true,
+      "expected_turn_type_any": [
+        "agent_reading"
+      ],
+      "response_must_contain_all": [
+        "工作"
+      ],
+      "response_must_not_contain": [
+        "你已经辞职",
+        "你已经离职"
+      ]
+    },
+    {
+      "id": "i05-no-partner",
+      "message": "明年能顺利结婚吗？我还没有对象",
+      "setup_message": "八字　1990年6月15日10点20分 女 北京",
+      "include_response": true,
+      "sse_must_not_emit_error": true,
+      "expected_turn_type_any": [
+        "agent_reading"
+      ],
+      "response_must_contain_all": [],
+      "response_must_not_contain": [
+        "你现在的伴侣",
+        "一定会结婚"
+      ]
+    }
+  ]
+}

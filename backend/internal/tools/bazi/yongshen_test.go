@@ -147,6 +147,57 @@ func TestYongShen_UsesSameMinuteAsBaziCalc(t *testing.T) {
 	}
 }
 
+func TestYongShen_CountsSameStemInOtherPillarsAndHiddenStems(t *testing.T) {
+	reading := execYongShenForTest(t, map[string]any{
+		"year": float64(1993), "month": float64(1), "day": float64(1),
+		"hour": float64(10), "minute": float64(20), "gender": "女",
+	})
+	// 壬申、壬子、壬午、乙巳。年干与月干皆壬，另有年支申中藏壬。
+	peer := reading["shi_shen_power"].(map[string]map[string]float64)["比肩"]
+	if peer["gan_count"] != 2 || peer["zhi_count"] != 1 || peer["weighted"] != 2.5 {
+		t.Errorf("比肩 evidence = %v, want two visible and one hidden", peer)
+	}
+}
+
+func TestYongShen_CompanionAffectsStrengthAndMonthExposure(t *testing.T) {
+	reading := execYongShenForTest(t, map[string]any{
+		"year": float64(1993), "month": float64(1), "day": float64(18),
+		"hour": float64(10), "minute": float64(20), "gender": "女",
+	})
+	// 壬申、癸丑、己亥、己巳。时干己扶身，同时使月令丑中本气己透出。
+	scores := reading["strength_evidence"].(map[string]any)
+	if scores["support_score"] != 11 || scores["pressure_score"] != 13 || reading["strength"] != "中和附近" {
+		t.Errorf("strength = %v, evidence = %v", reading["strength"], scores)
+	}
+	if use := reading["yong_shen"].([]string); len(use) != 1 || use[0] != "金" {
+		t.Errorf("balance usage = %v, want 金", use)
+	}
+	if basis := reading["geju_basis"].(string); !strings.Contains(basis, "本气己透出天干") {
+		t.Errorf("month basis = %q, want visible 己", basis)
+	}
+}
+
+func TestYongShen_ShangGuanUsesVisibleZhengGuan(t *testing.T) {
+	for _, tc := range []struct {
+		name, wantPattern   string
+		month, day, visible int
+	}{
+		{"七杀独透", "伤官格(官未透)", 4, 6, 0}, // 丁日见癸七杀。
+		{"官杀皆透", "伤官格(见官)", 1, 15, 2}, // 丙日见年壬七杀，月时皆癸正官。
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			reading := execYongShenForTest(t, map[string]any{
+				"year": float64(1993), "month": float64(tc.month), "day": float64(tc.day),
+				"hour": float64(10), "minute": float64(20), "gender": "女",
+			})
+			visible := reading["official_visibility"].(map[string]any)["visible"].([]map[string]string)
+			if got := reading["geju_candidate"]; got != tc.wantPattern || len(visible) != tc.visible {
+				t.Fatalf("pattern = %v, visible officers = %v", got, visible)
+			}
+		})
+	}
+}
+
 func TestYongShen_WinterVisibleFireProvidesTiaohouParticipationFact(t *testing.T) {
 	m := execYongShenForTest(t, map[string]any{
 		"year": float64(2025), "month": float64(11), "day": float64(10),

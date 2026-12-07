@@ -5,6 +5,7 @@ package supervisor
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -15,6 +16,7 @@ import (
 	"github.com/cloudwego/eino/components"
 	einomodel "github.com/cloudwego/eino/components/model"
 	"github.com/cloudwego/eino/schema"
+	"github.com/observer-mimiron/suanming-agent/internal/contracts"
 	"github.com/observer-mimiron/suanming-agent/internal/intent"
 	"github.com/observer-mimiron/suanming-agent/internal/llm"
 	"github.com/observer-mimiron/suanming-agent/internal/policy"
@@ -154,9 +156,11 @@ func TestTextDecideInjectsDraft07FallbackSchema(t *testing.T) {
 }
 
 func TestADKRouteEngine_DecideReturnsStructuredDecision(t *testing.T) {
+	calls := 0
 	model := &fakeToolCallingModel{
 		generateFn: func(ctx context.Context, input []*schema.Message, opts ...einomodel.Option) (*schema.Message, error) {
-			return schema.AssistantMessage("calling output", []schema.ToolCall{
+			calls++
+			return schema.AssistantMessage("", []schema.ToolCall{
 				{
 					ID:   "call-1",
 					Type: "function",
@@ -193,6 +197,37 @@ func TestADKRouteEngine_DecideReturnsStructuredDecision(t *testing.T) {
 	}
 	if got.Slots.Profile["birthplace"] != "北京" {
 		t.Fatalf("birthplace = %v, want 北京", got.Slots.Profile["birthplace"])
+	}
+	if calls != 1 {
+		t.Fatalf("tool-only decision made %d model calls, want 1", calls)
+	}
+}
+
+func TestRejectedModelRequestSkipsRouteFallbackAndProfileBackfill(t *testing.T) {
+	wantErr := errors.New("HTTP 400: The supported API model names are A, but you passed B")
+	routeCalls, textCalls := 0, 0
+	client := NewClient(&llm.NoopClient{GenerateFn: func(context.Context, string, []llm.Message) (string, llm.TokenUsage, error) {
+		textCalls++
+		return "", llm.TokenUsage{}, wantErr
+	}}, WithRouteEngine(stubRouteEngine{decideFn: func(context.Context, string, string) (schemas.SupervisorDecision, error) {
+		routeCalls++
+		return schemas.SupervisorDecision{}, wantErr
+	}}))
+	route, err := client.Approve(context.Background(), "男，1990年5月20日上午10点，北京出生，请看八字", state.NewSession("rejected-model"))
+	if !errors.Is(err, wantErr) || route.TaskIntent != "" || routeCalls != 1 || textCalls != 0 {
+		t.Fatalf("unexpected route=%s err=%v structured=%d text=%d", route.TaskIntent, err, routeCalls, textCalls)
+	}
+}
+
+func TestRouteCanFallBackToTextOnUnsupportedToolsOnly(t *testing.T) {
+	err := errors.New("HTTP 400: this endpoint does not support tool calling")
+	if rejectedRouteRequest(err, true) || !rejectedRouteRequest(err, false) {
+		t.Fatal("only the structured request can recover by dropping tools")
+	}
+	if !rejectedRouteRequest(errors.New("HTTP 401: tools unauthorized"), true) ||
+		!rejectedRouteRequest(errors.New("HTTP 400: supported model names do not include my-tool-model"), true) ||
+		rejectedRouteRequest(errors.New("HTTP 429: busy"), true) {
+		t.Fatal("terminal authentication or model rejection and throttling need distinct handling")
 	}
 }
 
@@ -798,14 +833,96 @@ func TestNormalizeApprovedRoute_CompletesExplicitBirthProfileAfterDegradedAmendR
 	if got.TaskIntent != "collect_profile" {
 		t.Fatalf("TaskIntent = %q, want collect_profile", got.TaskIntent)
 	}
-	if got.NeedsClarification {
-		t.Fatal("complete explicit birth profile should not request clarification")
+	if !got.NeedsClarification {
+		t.Fatal("complete profile should not discard an existing clarification")
 	}
 	for field, want := range map[string]any{
 		"year": 2025.0, "month": 11.0, "day": 10.0, "hour": 23.0, "minute": 53.0, "gender": "男", "birthplace": "上海",
 	} {
 		if got.Slots.Profile[field] != want {
 			t.Fatalf("profile[%q] = %v, want %v", field, got.Slots.Profile[field], want)
+		}
+	}
+}
+
+func TestNormalizeApprovedRoute_CompleteProfileKeepsMeaningfulClarification(t *testing.T) {
+	client := &Client{}
+	for _, reason := range []string{"low_confidence", "consultation_method_conflict"} {
+		st := state.NewSession("s-clarification")
+		route := policy.ApprovedRoute{
+			PrimaryDomain: "bazi", TaskIntent: "collect_profile", NeedsClarification: true,
+			ClarificationQuestion: "请确认问题。",
+			Gate:                  contracts.GateContract{Reason: reason, ExecutionMode: "clarify"},
+		}
+		got := client.normalizeApprovedRoute(context.Background(), "1994年1月21日20点30分 女 南京", st, route)
+		if !got.NeedsClarification || got.ClarificationQuestion != route.ClarificationQuestion || got.Gate.Reason != reason {
+			t.Errorf("%s: %+v", reason, got)
+		}
+	}
+}
+
+func TestNormalizeApprovedRoute_CompleteProfileResolvesMissingProfileGate(t *testing.T) {
+	route := policy.ApprovedRoute{
+		PrimaryDomain: "bazi", TaskIntent: "interpret_chart", NeedsClarification: true,
+		ClarificationQuestion: "请提供出生资料。",
+		Gate:                  contracts.GateContract{Reason: "profile_incomplete", ExecutionMode: "clarify"},
+	}
+	got := (&Client{}).normalizeApprovedRoute(context.Background(),
+		"请整体分析八字，1994年1月21日20点30分 女 南京", state.NewSession("profile"), route)
+	if got.NeedsClarification || !got.Gate.Admitted || got.Gate.Reason != "" || got.Gate.ExecutionMode != "execute" {
+		t.Fatalf("complete profile should resolve missing-profile gate: %+v", got)
+	}
+}
+
+func TestNormalizeApprovedRoute_MethodEventConflictWithCompleteProfile(t *testing.T) {
+	route := policy.ApprovedRoute{PrimaryDomain: "bazi", TaskIntent: "collect_profile", Slots: schemas.DecisionSlots{Profile: map[string]any{
+		"birthplace": "南京", "year": 1994.0, "month": 1.0, "day": 21.0, "hour": 20.0, "gender": "女",
+	}}}
+	got := (&Client{}).normalizeApprovedRoute(context.Background(),
+		"1994年1月21日20点30分 女 南京，用八字看这次面试能否成功", state.NewSession("conflict"), route)
+	if !got.NeedsClarification || got.Gate.Reason != "consultation_method_conflict" || got.Gate.ExecutionMode != "clarify" {
+		t.Fatalf("event-method conflict must remain clear even with birth data: %+v", got)
+	}
+}
+
+func TestBuildSessionContextIncludesOnlyPendingQuestion(t *testing.T) {
+	st := state.NewSession("pending")
+	st.LastInput.QuestionText = "请用八字看2027年的事业"
+	st.Execution.Gate.Reason = "profile_incomplete"
+	st.ManagerContext.WaitingOn = "user_reply"
+	got := buildSessionContext(st)
+	for _, want := range []string{"请用八字看2027年的事业", "profile_incomplete"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("pending context missing %q: %s", want, got)
+		}
+	}
+	st.ManagerContext.WaitingOn = ""
+	got = buildSessionContext(st)
+	if strings.Contains(got, st.LastInput.QuestionText) {
+		t.Errorf("completed question incorrectly included as pending: %s", got)
+	}
+	st.ManagerContext.WaitingOn = "user_reply"
+	st.Execution.Gate.Reason = "consultation_goal_unclear"
+	st.LastInput.QuestionText = "2001年6月12日 女 上海"
+	got = buildSessionContext(st)
+	if strings.Contains(got, st.LastInput.QuestionText) || !strings.Contains(got, "咨询方向") {
+		t.Errorf("goal selection must not pretend profile is a question: %s", got)
+	}
+}
+
+// TestTopicHintBothDecisionFormats 保证结构化工具和文本回退都可传递专题意图，旧回包仍然有效。
+func TestTopicHintBothDecisionFormats(t *testing.T) {
+	for _, hint := range []bool{true, false} {
+		d := schemas.SupervisorDecision{ConversationIntent: "consult", PrimaryDomain: "bazi", TaskIntent: "interpret_chart", SecondaryDomains: []string{}, Confidence: 0.95, Slots: schemas.DecisionSlots{Profile: map[string]any{}, QuestionText: "适合独立练习吗", Language: "zh"}, PolicyHints: schemas.PolicyHints{BaziTopicOnly: hint}}
+		raw, err := json.Marshal(d)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, parse := range []func(string) (schemas.SupervisorDecision, error){parseAndValidate, parseAndValidateToolOutput} {
+			got, err := parse(string(raw))
+			if err != nil || got.PolicyHints.BaziTopicOnly != hint {
+				t.Errorf("hint %v returned %v, %v", hint, got.PolicyHints.BaziTopicOnly, err)
+			}
 		}
 	}
 }

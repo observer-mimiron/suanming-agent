@@ -1,7 +1,5 @@
-// Package runtime contains the manager-owned execution flow.
-//
-// This file owns the ExecutionPlan contract that turns an approved route into
-// exact domains, artifact requirements, follow-up policy, and debug snapshot.
+// 本文件属于对话主控，负责从已批准的领域建立执行计划、资产要求和快照。
+// 咨询类型决定所需事实和安全边界，不能当作用户要求另一个专家的依据。
 package runtime
 
 import (
@@ -25,6 +23,7 @@ const (
 // ApprovedRoute 只说明“可以做什么”；ExecutionPlan 进一步明确“本轮必须准备哪些资产、
 // 调度哪些领域、追问是否可复用”，供 preflight、prefill、specialist 和 trace 共用。
 type ExecutionPlan struct {
+	natalQuestion        string // 本轮可执行的完整问题，仅用于传给解读和答复，不写入接口。
 	ConsultationKind     contracts.ConsultationKind
 	SafetyProfile        contracts.SafetyProfile
 	DomainSteps          []contracts.DomainStep
@@ -32,6 +31,7 @@ type ExecutionPlan struct {
 	Route                policy.ApprovedRoute
 	Domains              []string
 	Requirements         []ArtifactRequirement
+	ChartFact            natalFact // 单项本命字段，准备对应命盘后即可完成
 	FollowupMode         string
 	FollowupDirectAnswer string
 	Snapshot             contracts.ExecutionSnapshot
@@ -59,70 +59,29 @@ func safetyProfileForRoute(route policy.ApprovedRoute) contracts.SafetyProfile {
 	return contracts.SafetyProfileNone
 }
 
-// domainStepsForRoute derives primary/support roles while keeping legacy Domains separate.
+// domainStepsForRoute 按同一份已批准领域列表分配主答与补充，角色和取盘共用顺序。
 func domainStepsForRoute(route policy.ApprovedRoute) []contracts.DomainStep {
-	switch route.ConsultationKind {
-	case contracts.ConsultationKindPeriodFortune, contracts.ConsultationKindHealthRisk:
-		return []contracts.DomainStep{{Domain: "bazi", Role: "primary"}, {Domain: "ziwei", Role: "support"}}
-	case contracts.ConsultationKindEventQuestion:
-		return []contracts.DomainStep{{Domain: "qimen", Role: "primary"}}
-	case contracts.ConsultationKindNatalChart:
-		domain := route.PrimaryDomain
-		if domain != "ziwei" {
-			domain = "bazi"
+	domains := selectDomains(route)
+	steps := make([]contracts.DomainStep, 0, len(domains))
+	for i, domain := range domains {
+		role := "primary"
+		if i > 0 {
+			role = "support"
 		}
-		return []contracts.DomainStep{{Domain: domain, Role: "primary"}}
-	default:
-		domains := selectDomains(route)
-		if len(domains) == 0 {
-			return nil
-		}
-		primary := route.PrimaryDomain
-		if primary == "" {
-			primary = "bazi"
-		}
-		steps := make([]contracts.DomainStep, 0, len(domains))
-		for _, domain := range domains {
-			role := "support"
-			if domain == primary {
-				role = "primary"
-			}
-			steps = append(steps, contracts.DomainStep{Domain: domain, Role: role})
-		}
-		return steps
+		steps = append(steps, contracts.DomainStep{Domain: domain, Role: role})
 	}
+	return steps
 }
 
-// selectDomains 将批准路由压缩成本轮实际调度的领域顺序。
-// 紫微本命需要八字资料作底层资产，奇门则只在 gate 明确 primary/supplement 时加入。
+// selectDomains 只调度批准的方法。年份与健康边界不能自行增加一位专家。
 func selectDomains(route policy.ApprovedRoute) []string {
-	switch route.ConsultationKind {
-	case contracts.ConsultationKindPeriodFortune, contracts.ConsultationKindHealthRisk:
-		return []string{"bazi", "ziwei"}
-	case contracts.ConsultationKindEventQuestion:
+	if route.ConsultationKind == contracts.ConsultationKindEventQuestion {
 		return []string{"qimen"}
-	case contracts.ConsultationKindNatalChart:
-		if route.PrimaryDomain == "ziwei" {
-			return []string{"ziwei"}
-		}
-		return []string{"bazi"}
 	}
-
-	domains := make([]string, 0, 1+len(route.SecondaryDomains))
-	primary := route.PrimaryDomain
-	if primary == "" {
-		primary = "bazi"
-	}
-	domains = append(domains, primary)
-
-	if primary == "ziwei" {
-		domains = append(domains, "bazi")
-	}
-
-	if route.PolicyHints.QimenMode == "primary" || route.PolicyHints.QimenMode == "supplement" {
+	domains := []string{firstNonEmpty(route.PrimaryDomain, "bazi")}
+	if route.ConsultationKind == "" && (route.PolicyHints.QimenMode == "primary" || route.PolicyHints.QimenMode == "supplement") {
 		domains = append(domains, "qimen")
 	}
-
 	domains = append(domains, route.SecondaryDomains...)
 	return dedupeDomains(domains)
 }

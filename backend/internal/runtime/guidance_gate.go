@@ -16,6 +16,10 @@ import (
 // ShouldEnterGuidance 判断本轮消息是否允许进入或继续 guidance。
 // router 非空时优先用 router；nil 走 regex 兜底（受 Confidence 守卫）。
 func ShouldEnterGuidance(router intent.Router, message string, route policy.ApprovedRoute, st *state.SessionState) bool {
+	return shouldEnterGuidance(context.Background(), router, message, route, st)
+}
+
+func shouldEnterGuidance(ctx context.Context, router intent.Router, message string, route policy.ApprovedRoute, st *state.SessionState) bool {
 	trimmed := strings.TrimSpace(message)
 	if trimmed == "" {
 		return false
@@ -24,7 +28,7 @@ func ShouldEnterGuidance(router intent.Router, message string, route policy.Appr
 	signal := guidance.Sniff(trimmed)
 
 	if st.Guidance != nil {
-		if anyHardNegative(router, trimmed, route, signal) {
+		if hardNegative(ctx, router, trimmed, route, signal) {
 			return false
 		}
 		if route.PolicyHints.QimenMode == "primary" || intent.HasTimingFocus(trimmed) {
@@ -33,7 +37,7 @@ func ShouldEnterGuidance(router intent.Router, message string, route policy.Appr
 		return true
 	}
 
-	if anyHardNegativeForNewEntry(router, trimmed, route, signal) {
+	if anyHardNegativeForNewEntry(ctx, router, trimmed, route, signal) {
 		return false
 	}
 
@@ -47,6 +51,10 @@ func ShouldEnterGuidance(router intent.Router, message string, route policy.Appr
 // anyHardNegative 检查硬性不进入/断开 guidance 的条件。
 // router 非空时优先用 router；nil 或 err 走 regex 兜底（受 Confidence 守卫）。
 func anyHardNegative(router intent.Router, msg string, route policy.ApprovedRoute, signal guidance.Signal) bool {
+	return hardNegative(context.Background(), router, msg, route, signal)
+}
+
+func hardNegative(ctx context.Context, router intent.Router, msg string, route policy.ApprovedRoute, signal guidance.Signal) bool {
 	if intent.ContainsBirthInfo(msg) {
 		return true
 	}
@@ -56,7 +64,7 @@ func anyHardNegative(router intent.Router, msg string, route policy.ApprovedRout
 
 	// 术数方法提及——router 优先
 	if router != nil {
-		result, err := router.Match(context.Background(), msg)
+		result, err := router.Match(ctx, msg)
 		if err == nil {
 			if result.Decision == intent.DecisionPositive {
 				return true
@@ -79,8 +87,8 @@ func anyHardNegative(router intent.Router, msg string, route policy.ApprovedRout
 }
 
 // anyHardNegativeForNewEntry 检查新入场的额外 hard negative。
-func anyHardNegativeForNewEntry(router intent.Router, msg string, route policy.ApprovedRoute, signal guidance.Signal) bool {
-	if anyHardNegative(router, msg, route, signal) {
+func anyHardNegativeForNewEntry(ctx context.Context, router intent.Router, msg string, route policy.ApprovedRoute, signal guidance.Signal) bool {
+	if hardNegative(ctx, router, msg, route, signal) {
 		return true
 	}
 	hasGuidanceSignal := signal.ShouldOfferConsult() || signal.ShouldChooseTopic()

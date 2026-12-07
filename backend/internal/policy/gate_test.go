@@ -67,6 +67,18 @@ func TestGate_CompleteProfileAllowsConsultation(t *testing.T) {
 	}
 }
 
+func TestGate_ModelClarificationCannotAdmitExecution(t *testing.T) {
+	d := schemas.SupervisorDecision{
+		ConversationIntent: "consult", PrimaryDomain: "bazi", TaskIntent: "collect_profile",
+		NeedsClarification: true, ClarificationQuestion: "想先看哪方面？", Confidence: 0.9,
+	}
+	route := Apply(d, makeSession(true, false))
+	if !route.NeedsClarification || route.Gate.Admitted || route.Gate.ExecutionMode != "clarify" ||
+		route.Gate.Reason != "model_clarification" || route.ClarificationQuestion != d.ClarificationQuestion {
+		t.Fatalf("model clarification has inconsistent gate: %+v", route)
+	}
+}
+
 func TestGate_UnsupportedSecondaryDomainsDropped(t *testing.T) {
 	st := makeSession(true, true)
 	d := schemas.SupervisorDecision{

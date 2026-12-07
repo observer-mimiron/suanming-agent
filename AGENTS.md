@@ -12,6 +12,14 @@
 - 解释代码时遵循“功能 → 影响 → 关键落点”的顺序；路径用于定位，不能替代功能说明，也不倾倒完整 diff 或原始日志。
 - 发生歧义时，只有答案会明显改变才追问；否则采用最小安全默认值，并明确写出假设。
 
+## Spec Kit
+
+本项目独立使用 Spec Kit。从本仓库根目录运行 `.agents/skills/speckit-*` 对应的工作流，使用本仓库的 `.specify/`。每项需求的规格、计划和任务保存在本仓库的 `specs/<特性目录>/`。
+
+## 评测维护
+
+改动 `eval/`、评测命令或报告输出路径前，先读 [eval 目录契约](eval/README.md#目录契约)，按其中的常驻文件清单、产物位置和删除条件执行。
+
 ## 进度维护规则
 
 **PROGRESS.md 是本项目的当前事实快照。** 新对话先用它恢复当前状态；它不是变更日志、实施日记或历史方案合集。
@@ -42,86 +50,43 @@
 ```
 Vue 3 → SSE → Gin (:8080)
                 │
-         Eino ADK / lunar-go / MCP→RAG (:3100)
+         Eino ADK / lunar-go / HTTP 知识检索 (:3100)
 ```
 
 **架构单一事实来源：** `docs/architecture.md`。任何架构决策变更必须先更新该文档。
 
-## 三服务启动
+## 开发与启动
 
-可使用 `make dev` 一键启动全部三个服务（推荐），或分别启动：
-make knowledge-start      # 仅知识库
-make dev-backend          # 仅后端
-make dev-frontend         # 仅前端
+首次开发按[项目 README](README.md#本地开发)安装依赖、配置服务。仓库根目录运行 `make dev-core` 启动知识库、后端和前端，`make dev` 另外启动 Langfuse。单独启动某一项可用 `make knowledge-start`、`make dev-backend` 或 `make dev-frontend`。本地容器演示见 [Docker Compose 说明](deploy/app/README.md)。
 
-```bash
-# 知识库 (Next.js :3100)
-cd knowledge && npx next dev -p 3100
-
-# 执行层 (Go :8080)
-LLM_API_KEY=sk-xxx go run ./backend/cmd/server/
-
-# 前端 (Vue :5173)
-cd web && npm run dev
-```
-
-### Docker / WSL
-
-- 本机已实测：`docker` / `docker compose` 在 **WSL2 Ubuntu** 中可用，PowerShell 会话里不保证存在 `docker` 命令。
-- 需要跑 `deploy/` 下的 Docker Compose 时，优先使用 WSL 路径执行，例如：
-  当前默认是本地开发/演示用途，不是线上正式部署路径。
-
-```bash
-wsl -e sh -lc "cd /home/huang/workspace/suanming-agent/deploy/app && docker compose up -d --build"
-```
-
-- `deploy/app/` 是当前默认的本地 Docker 入口：启动 `app`（Go 后端 + 内嵌前端构建产物）和 `knowledge`；`deploy/langfuse/` 仍是可选观测栈。
-- `deploy/app` 中的知识库目录采用**仓库直挂载**：`knowledge/wiki/` -> `/app/wiki`、`knowledge/raw/` -> `/app/raw`。本地通过知识库服务新增或修改的知识，默认直接落回仓库文件；不再走 seed 到 volume 的单向复制。
-
-**端口：** 知识库 :3100，后端默认 :8080（可通过 `LISTEN_ADDR` 环境变量修改），前端 :5173。
-环境变量：`LLM_API_KEY`（必填）、`LLM_BASE_URL`、`LLM_MODEL`、`KNOWLEDGE_MCP_URL`、`EMBEDDING_API_KEY`/`EMBEDDING_BASE_URL`/`EMBEDDING_MODEL`（semantic router，默认 DashScope `text-embedding-v4`）、`ROUTER_MODE`（`off`/`shadow`/`enforce`，默认 `off`）。
+环境变量以[后端配置](backend/internal/config/config.go)与[示例文件](backend/.env.example)为准。模型使用 `LLM_API_KEY`、`LLM_BASE_URL` 和 `LLM_MODEL`；语义路由默认关闭，启用时按 `ROUTER_MODE` 和 `EMBEDDING_*` 配置。
 
 ## 知识库
 
-独立知识库实例运行在端口 3100（数据目录 `knowledge/wiki/`），与 lisense 知识库（端口 3000）完全隔离。已导入 19 个页面，涵盖古籍原文、八字基础、格局用神等模块，含权威分级和交叉引用。
+Go 后端从 `KNOWLEDGE_MCP_URL` 读取知识库地址，默认 `http://localhost:3100`。`knowledge_catalog` 从 `GET /api/wiki/graph` 读取目录与页面引用关系，`knowledge_search` 从 `GET /api/wiki/retrieve` 读取原文片段、出处和可用的短引文。知识库数据、命令和示例见[知识库说明](knowledge/README.md)。
 
-| 命令 | 用途 |
-|------|------|
-| `make knowledge-start` | 启动知识库 |
-| `make knowledge-stop` | 停止知识库 |
-| `make knowledge-status` | 查看状态 |
-| `make knowledge-import` | 重新导入资料 |
-
-Go 后端的 `knowledge_search` 工具自动连接 `RAG_MCP_URL`（默认 :3100），检索知识库返回命理资料注入到 LLM 解读中。
-
-### 知识库图结构与工具
-
-- `knowledge_catalog`：通过 `/api/wiki/graph` 获取知识库图结构，按 slug 前缀过滤跨书引用后生成目录摘要（古籍名称、章节数、前 5 个章节标题），供 Agent 规划检索策略。
-- `knowledge_search`：检索古籍原文，返回 passages 数组（content + source）。Go adapter 层硬控每轮最多 3 次调用。
-- `/api/wiki/graph` 的 edges 由 markdown 正文链接扫描生成（`/\[([^\]]*)\]\(([^)]+)\.md\)/g`），不是系统目录树。目录页的章节关系依赖目录页正文中的链接结构。
 ## 开发命令
 
 ```bash
 # Go
-go build ./backend/cmd/server/          # 编译
+make build                              # 编译服务到临时目录
 go test ./backend/... -v                # 全部测试
 go test ./backend/internal/tools/ -v    # 单个包测试
 
 # Vue
-cd web && npm run dev           # 开发
-npx vue-tsc --noEmit            # 类型检查
-npm run build                   # 构建
+(cd web && npm run dev)         # 开发
+(cd web && npm run build)       # 类型检查并构建
 ```
 
 ## 代码查阅
 
-项目已初始化 `.codegraph/` 索引。查代码优先用 `codegraph_*` MCP 工具（`codegraph_context` / `codegraph_search` / `codegraph_trace` / `codegraph_callers` / `codegraph_callees`），比 grep/find 更快且结构化。找不到再 fallback 到文件系统。
+使用当前检出或所在工作区提供的 CodeGraph 索引。先在索引根目录运行 `codegraph status . --json`，确认可用后用 `explore` 查链路、`search` 定位符号、`node` 看源码。
 
 ## 实施状态
 
 所有设计文档在 `docs/` 下，当前架构总览以 `docs/architecture.md` 为准，实施状态见 `PROGRESS.md`。
 
-实施按领域递增（八字 → 奇门 → 紫微），验收标准见 `docs/acceptance-criteria.md`。
+八字、奇门、紫微均已接入，验收标准见 `docs/acceptance-criteria.md`。
 
 **开始开发前必读：**
 - `docs/architecture.md` — 架构总图、调用链路、关键边界
@@ -271,26 +236,9 @@ Specialists: bazi / qimen / ziwei（各自挂载领域工具，不拥有最终�
 
 不得只说“已完成”。必须把注释检查和验证结果作为交付内容的一部分。
 
-| 技能 | 路径 | 用途 |
-|------|------|------|
-| `eino-guide` | `.claude/skills/eino-guide/SKILL.md` | Eino 框架概述、概念和导航 |
-| `eino-component` | `.claude/skills/eino-component/SKILL.md` | Eino 组件选择、配置和使用（ChatModel/Tool/Embedding/Retriever 等） |
-| `eino-compose` | `.claude/skills/eino-compose/SKILL.md` | Eino 编排：Graph、Chain、Workflow |
-| `eino-agent` | `.claude/skills/eino-agent/SKILL.md` | Eino ADK Agent 构建、中间件、Runner |
+## 框架参考
 
-**Claude Code 用户：** 以上技能通过 `Skill` 工具调用，技能名与目录名一致（如 `eino-agent`）。
-**Codex 用户：** 请从对应路径加载技能文件作为指令上下文。
-
-## 参考资源
-
-**`../eino-agent/`** — Eino 框架源码与示例。开发时参考：
-- `../eino-agent/eino-examples/quickstart/` — 快速入门示例
-- `../eino-agent/eino-examples/adk/` — Agent Development Kit 示例
-- `../eino-agent/eino-examples/compose/` — 编排示例 (Chain/Graph/Workflow)
-- `../eino-agent/eino-examples/flow/` — Flow 引擎示例
-- `../eino-agent/eino/adk/` — ADK 源码（Supervisor/PlanExecute/ReAct）
-- `../eino-agent/eino/components/` — 组件源码 (Tool/ChatModel)
-- `../eino-agent/eino/compose/` — 编排引擎源码
+核对 Eino API 时，以 [Go 模块依赖](backend/go.mod)锁定的版本为准。查本项目如何装配路由和领域执行器，可从[服务装配入口](backend/internal/container/container.go)进入。
 
 ## 文档索引
 
@@ -298,6 +246,6 @@ Specialists: bazi / qimen / ziwei（各自挂载领域工具，不拥有最终�
 |------|------|
 | `docs/architecture.md` | 架构总图、调用链路、关键边界 |
 | `docs/acceptance-criteria.md` | 验收标准 |
-| `docs/data-flow.md` | 数据链路：用户消息 → AI 回答的完整调用链 |
+| [一轮执行](docs/architecture.md#一轮执行) | 用户消息、执行分支、最终答复和 SSE |
 | `docs/glossary.md` | 名词对照表，术语统一 |
 | `PROGRESS.md` | 实施进度、决策记录、上下文恢复 |

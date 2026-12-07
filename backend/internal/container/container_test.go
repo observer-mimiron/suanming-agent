@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
-	"strings"
 	"testing"
 	"unsafe"
 
@@ -15,6 +14,7 @@ import (
 	"github.com/observer-mimiron/suanming-agent/internal/specialists"
 	"github.com/observer-mimiron/suanming-agent/internal/specialists/bazi"
 	baziAdapter "github.com/observer-mimiron/suanming-agent/internal/specialists/bazi/adapter"
+	qimenAdapter "github.com/observer-mimiron/suanming-agent/internal/specialists/qimen/adapter"
 	"github.com/observer-mimiron/suanming-agent/internal/tools"
 )
 
@@ -88,7 +88,7 @@ func TestBuildContainer_WiresADKSupervisorEngine(t *testing.T) {
 	}
 }
 
-func TestBuildContainer_RegistersBaziCompositeAndOtherDirectRunners(t *testing.T) {
+func TestBuildContainer_RegistersBoundedSpecialistRunners(t *testing.T) {
 	t.Setenv("LLM_API_KEY", "test-key")
 
 	c := BuildContainer()
@@ -109,14 +109,18 @@ func TestBuildContainer_RegistersBaziCompositeAndOtherDirectRunners(t *testing.T
 		t.Fatalf("expected bazi support ADK runner, got %T", composite.Support)
 	}
 
-	for _, domain := range []string{"qimen", "ziwei"} {
-		runner, ok := registry.RunnerFor(domain)
-		if !ok {
-			t.Fatalf("expected non-nil specialist runner for %s", domain)
-		}
-		if !strings.HasSuffix(reflect.TypeOf(runner).String(), ".ADKSpecialistRunner") {
-			t.Fatalf("expected %s runner to use direct ADK specialist path, got %T", domain, runner)
-		}
+	qimenRunner, _ := registry.RunnerFor("qimen")
+	qimen, ok := qimenRunner.(qimenAdapter.Runner)
+	if !ok {
+		t.Fatalf("expected Qimen single-chart runner, got %T", qimenRunner)
+	}
+	qimenADK, ok := qimen.Interpreter.(*appRuntime.ADKSpecialistRunner)
+	if !ok || qimenADK.Domain != "qimen" || qimenADK.Executor == nil {
+		t.Fatalf("expected Qimen interpreter with its ADK executor, got %#v", qimen.Interpreter)
+	}
+	ziweiRunner, _ := registry.RunnerFor("ziwei")
+	if ziwei, ok := ziweiRunner.(*appRuntime.ADKSpecialistRunner); !ok || ziwei.Domain != "ziwei" || ziwei.Executor == nil {
+		t.Fatalf("expected direct Ziwei ADK runner, got %T", ziweiRunner)
 	}
 }
 

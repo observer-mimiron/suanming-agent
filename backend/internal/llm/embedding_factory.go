@@ -24,10 +24,10 @@ func NewEmbedder(ctx context.Context, cfg *config.Config) (embedding.Embedder, e
 	}
 
 	embedder, err := einoopenai.NewEmbedder(ctx, &einoopenai.EmbeddingConfig{
-		APIKey:  cfg.EmbeddingApiKey,
-		BaseURL: cfg.EmbeddingBaseUrl,
-		Model:   cfg.EmbeddingModel,
-		Timeout: 10 * time.Second,
+		APIKey:     cfg.EmbeddingApiKey,
+		BaseURL:    cfg.EmbeddingBaseUrl,
+		Model:      cfg.EmbeddingModel,
+		HTTPClient: providerClient(true, 10*time.Second),
 	})
 	if err != nil {
 		return nil, err

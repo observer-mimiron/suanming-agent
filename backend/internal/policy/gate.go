@@ -22,6 +22,12 @@ var phase1Allowlist = map[string]bool{
 
 // ApprovedRoute 是经策略门控批准的执行路线，包含领域、任务意图、槽位和策略提示。
 type ApprovedRoute struct {
+	FirstReading  bool
+	PartProfiles  map[int]map[string]any
+	PendingAction string
+	AnswerParts   []contracts.AnswerPart
+	ResumePending bool
+
 	ConsultationKind      contracts.ConsultationKind
 	ConversationIntent    string
 	PrimaryDomain         string
@@ -36,8 +42,22 @@ type ApprovedRoute struct {
 	Gate                  contracts.GateContract
 }
 
-// Apply 对 supervisor 的决策进行阶段一策略校验并返回批准后的执行路线。
+// IsConversationOnly 表示本轮只需回应日常对话、能力咨询或通用概念，不读取个人命盘。
+func IsConversationOnly(intent string) bool {
+	return intent == "smalltalk" || intent == "meta_help" || intent == "explain_concept"
+}
+
+// Apply 对 supervisor 的决策进行策略校验。需要澄清的决策同时关闭执行门禁并保留具体原因。
 func Apply(decision schemas.SupervisorDecision, st *state.SessionState) ApprovedRoute {
+	if len(decision.AnswerParts) > 0 && decision.Confidence >= confidenceThreshold && !IsConversationOnly(decision.ConversationIntent) {
+		return ApprovedRoute{AnswerParts: decision.AnswerParts, ConversationIntent: decision.ConversationIntent, PrimaryDomain: decision.PrimaryDomain, TaskIntent: decision.TaskIntent, Slots: decision.Slots, Confidence: decision.Confidence, NeedsClarification: decision.NeedsClarification, ClarificationQuestion: decision.ClarificationQuestion, PolicyHints: decision.PolicyHints, Gate: contracts.GateContract{Admitted: true, ExecutionMode: "assignments"}}
+	}
+	if IsConversationOnly(decision.ConversationIntent) {
+		return ApprovedRoute{
+			ConversationIntent: decision.ConversationIntent, TaskIntent: "direct_reply", Confidence: decision.Confidence,
+			Gate: contracts.GateContract{Admitted: true, ExecutionMode: "conversation", ProfileRequirement: "none"},
+		}
+	}
 	route := ApprovedRoute{
 		ConsultationKind:      consultationKindForRoute(decision.PrimaryDomain, decision.TaskIntent, decision.PolicyHints),
 		ConversationIntent:    decision.ConversationIntent,
@@ -66,6 +86,14 @@ func Apply(decision schemas.SupervisorDecision, st *state.SessionState) Approved
 	applyConfidenceClarification(&route, decision.Confidence)
 	applyQimenRouting(&route)
 	applyProfileClarification(&route, st)
+	if route.NeedsClarification {
+		// 模型和确定性策略都可要求澄清，门禁必须与该标志一致。
+		route.Gate.Admitted = false
+		route.Gate.ExecutionMode = "clarify"
+		if route.Gate.Reason == "" {
+			route.Gate.Reason = "model_clarification"
+		}
+	}
 
 	return route
 }

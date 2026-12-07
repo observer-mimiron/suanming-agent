@@ -52,6 +52,9 @@ func preflightNode(ctx context.Context, in string) (string, error) {
 		return "", err
 	}
 
+	if oc.Init.assignments != nil {
+		return in, nil
+	}
 	preflightSpan := tracing.SpanFromContext(ctx, "preflight", tracing.KindChain)
 	preflightSpan.SetAttribute("primary_domain", oc.Init.Route.PrimaryDomain)
 	preflightSpan.SetAttribute("task_intent", oc.Init.Route.TaskIntent)
@@ -59,7 +62,7 @@ func preflightNode(ctx context.Context, in string) (string, error) {
 		preflightSpan.SetAttribute("followup_mode", oc.Init.Plan.FollowupMode)
 	}
 
-	result := preflightWithPlan(oc.Init.Session, oc.Init.Plan, oc.Init.UserMessage, oc.RT.Router)
+	result := preflightWithContext(ctx, oc.Init.Session, oc.Init.Plan, oc.Init.UserMessage, oc.RT.Router)
 	preflightSpan.SetAttribute("short_circuit", result.ShortCircuit)
 	if result.TurnType != "" {
 		preflightSpan.SetAttribute("turn_type", result.TurnType)
@@ -83,7 +86,7 @@ func prefillNode(ctx context.Context, in string) (string, error) {
 	plan := oc.GS.Plan
 	if oc.GS.PreflightResult.ForcedRoute != nil {
 		route = *oc.GS.PreflightResult.ForcedRoute
-		plan = oc.RT.Executor.manager.BuildExecutionPlanForTurn(oc.Init.Session, route, oc.Init.UserMessage, oc.Init.Plan.TurnContext)
+		plan = oc.RT.Executor.manager.buildExecutionPlanWithContext(ctx, oc.Init.Session, route, oc.Init.UserMessage, oc.Init.Plan.TurnContext, true)
 		oc.GS.Plan = plan
 		oc.GS.Route = route
 		// 强制路由会重建计划；待执行步骤必须同时替换，否则 dispatch 会按旧领域
@@ -102,6 +105,12 @@ func prefillNode(ctx context.Context, in string) (string, error) {
 		return in, nil
 	}
 	oc.GS.PrefillCompleted = true
+	if plan.ChartFact != "" {
+		// validatePlanArtifacts 已核对活动资产的对象、出生资料版本和历法。
+		// 直接进入既有 terminal 和 final guard，保留唯一的 SSE 文本出口。
+		oc.GS.RawFinalText = plan.ChartFact.answer(oc.Init.Session.ActiveChart(artifactKindForDomain(route.PrimaryDomain)))
+		return in, nil
+	}
 	oc.GS.DynamicFacts = dynamicFactsForPlan(oc.Init.Session, plan)
 	tracing.SetTraceAttributes(ctx, map[string]any{"dynamic_facts": oc.GS.DynamicFacts})
 	return in, nil

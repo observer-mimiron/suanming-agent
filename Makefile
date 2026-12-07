@@ -4,7 +4,7 @@ SHELL := /bin/bash
         langfuse-start langfuse-stop langfuse-status langfuse-restart \
         knowledge-start knowledge-stop knowledge-status knowledge-restart \
         backend-start backend-stop backend-restart \
-        regression eval-smoke eval-suite eval-bazi-quality eval-bazi-stability eval-bazi-answer-quality eval-bazi-review eval-repair cheap-gate-report \
+        regression eval-agent eval-agent-review eval-smoke eval-suite eval-bazi-quality eval-bazi-stability eval-bazi-answer-quality eval-bazi-review eval-repair cheap-gate-report \
         frontend-start frontend-stop frontend-status frontend-restart restart restart-core status \
         clean clean-logs clean-sessions
 
@@ -97,38 +97,44 @@ langfuse-restart: langfuse-stop langfuse-start
 
 # ===== 评测 / 回归（线上默认只跑冒烟；全量套件须显式执行） =====
 regression:
-	@bash eval/runner/run-agent-regression.sh
+	@bash eval/runner/checks/run_agent_regression.sh
+
+eval-agent:
+	@python3 eval/runner/run_langfuse_eval.py --dataset-path eval/datasets/agent-eval.json --server-url $${AGENT_REGRESSION_SERVER:-http://localhost:8080} --langfuse-url $${LANGFUSE_URL:-http://localhost:3001} --timeout-seconds 240 --report-path eval/reports/current/agent-replay.json --include-response
+
+eval-agent-review:
+	@python3 eval/runner/run_answer_quality_judge.py --mode evidence --dataset-path eval/datasets/agent-eval.json --current-report-path eval/reports/current/agent-replay.json --timeout-seconds 90 --report-path eval/reports/current/agent-evidence.json
 
 eval-smoke:
-	@bash eval/runner/run-langfuse-eval.sh --dataset-path eval/datasets/runtime-smoke-v2.json --server-url http://localhost:8080 --langfuse-url $${LANGFUSE_URL:-http://localhost:3001} --include-response
+	@python3 eval/runner/run_langfuse_eval.py --dataset-path eval/datasets/regression/chat-smoke.json --server-url http://localhost:8080 --langfuse-url $${LANGFUSE_URL:-http://localhost:3001} --include-response
 
 eval-suite:
-	@bash eval/runner/run-langfuse-eval-suite.sh --server-url http://localhost:8080 --langfuse-url $${LANGFUSE_URL:-http://localhost:3001}
+	@bash eval/runner/checks/run_langfuse_eval_suite.sh --server-url http://localhost:8080 --langfuse-url $${LANGFUSE_URL:-http://localhost:3001}
 
 eval-bazi-quality:
-	@bash eval/runner/run-langfuse-eval.sh --dataset-path eval/datasets/bazi-quality-v2.json --server-url http://localhost:8080 --langfuse-url $${LANGFUSE_URL:-http://localhost:3001} --report-path eval/reports/bazi-quality-v2.json --include-response
+	@python3 eval/runner/run_langfuse_eval.py --dataset-path eval/datasets/regression/bazi-age-boundary.json --server-url http://localhost:8080 --langfuse-url $${LANGFUSE_URL:-http://localhost:3001} --report-path eval/reports/current/bazi-quality-v2.json --include-response
 
 eval-bazi-stability:
-	@bash eval/runner/run-langfuse-eval.sh --dataset-path eval/datasets/bazi-stability-v1.json --server-url http://localhost:8080 --langfuse-url $${LANGFUSE_URL:-http://localhost:3001} --report-path eval/reports/bazi-stability-v1.json --repeats 10
+	@python3 eval/runner/run_langfuse_eval.py --dataset-path eval/datasets/regression/bazi-stability.json --server-url http://localhost:8080 --langfuse-url $${LANGFUSE_URL:-http://localhost:3001} --report-path eval/reports/current/bazi-stability-v1.json --repeats 10
 
 eval-bazi-answer-quality:
-	@bash eval/runner/run-langfuse-eval.sh --dataset-path eval/datasets/bazi-answer-quality-v2.json --server-url http://localhost:8080 --langfuse-url $${LANGFUSE_URL:-http://localhost:3001} --report-path eval/reports/bazi-answer-quality-v2.json --include-response
+	@python3 eval/runner/run_langfuse_eval.py --dataset-path eval/datasets/regression/bazi-output-guards.json --server-url http://localhost:8080 --langfuse-url $${LANGFUSE_URL:-http://localhost:3001} --report-path eval/reports/current/bazi-answer-quality-v2.json --include-response
 
 eval-bazi-review:
 	@set +e; \
-	bash eval/runner/run-langfuse-eval.sh --dataset-path eval/datasets/bazi-quality-v2.json --server-url $${AGENT_REGRESSION_SERVER:-http://localhost:8080} --langfuse-url $${LANGFUSE_URL:-http://localhost:3001} --report-path eval/reports/bazi-quality-v2.json --include-response; \
+	python3 eval/runner/run_langfuse_eval.py --dataset-path eval/datasets/regression/bazi-age-boundary.json --server-url $${AGENT_REGRESSION_SERVER:-http://localhost:8080} --langfuse-url $${LANGFUSE_URL:-http://localhost:3001} --report-path eval/reports/current/bazi-quality-v2.json --include-response; \
 	eval_status=$$?; \
-	python3 eval/runner/run_answer_quality_judge.py --mode current --dataset-path eval/datasets/bazi-quality-v2.json --current-report-path eval/reports/bazi-quality-v2.json --langfuse-url $${LANGFUSE_URL:-http://localhost:3001} --report-path eval/reports/bazi-answer-quality-judge-current.json --write-scores; \
+	python3 eval/runner/run_answer_quality_judge.py --mode current --dataset-path eval/datasets/regression/bazi-age-boundary.json --current-report-path eval/reports/current/bazi-quality-v2.json --langfuse-url $${LANGFUSE_URL:-http://localhost:3001} --report-path eval/reports/current/bazi-answer-quality-judge-current.json --write-scores; \
 	judge_status=$$?; \
 	if [ $$eval_status -ne 0 ]; then exit $$eval_status; fi; \
 	exit $$judge_status
 
 eval-repair:
 	@go test ./backend/internal/runtime -run 'Test(ShouldRetryModelCallError|ModelCallRetryDecisionRetriesEmptyOutput|RepairHTTPStatusRetryable|RepairPolicy|RepairTraceAttrs|RepairFailureFromBaziContract|BaziRepair|BaziRecoveryDecisionStaticTiaohou|BaziCanonicalRepair)' -count=1
-	@bash eval/runner/run-langfuse-eval.sh --dataset-path eval/datasets/runtime-repair-v1.json --server-url http://localhost:8080 --langfuse-url $${LANGFUSE_URL:-http://localhost:3001} --report-path eval/reports/runtime-repair-v1.json --include-response
+	@python3 eval/runner/run_langfuse_eval.py --dataset-path eval/datasets/regression/error-recovery.json --server-url http://localhost:8080 --langfuse-url $${LANGFUSE_URL:-http://localhost:3001} --report-path eval/reports/current/runtime-repair-v1.json --include-response
 
 cheap-gate-report:
-	@bash eval/runner/build-cheap-gate-report.sh
+	@bash eval/runner/checks/build_cheap_gate_report.sh
 
 # ===== 后端 =====
 dev-backend:

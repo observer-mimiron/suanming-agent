@@ -3,6 +3,9 @@
 // It computes reproducible BaZi facts; it must not generate narrative readings.
 package bazi
 
+// 四柱固定按年、月、日、时排列，只有第三柱的天干是日主本身。
+const dayPillarIndex = 2
+
 // shishen.go 十神相关计算：天干阴阳、十神关系、十神力量统计。
 // 共享 collectTenGods 收集逻辑，供 detectGejuCombination（geju_combination.go）
 // 和 computeShiShenPower 复用。
@@ -111,7 +114,7 @@ func (info tenGodInfo) distanceToDayPillar() int {
 	return d
 }
 
-// collectTenGods 遍历命盘所有十神（天干透出 + 地支藏干，排除日主），返回每个出现位置的记录。
+// collectTenGods 逐柱记录十神。仅日干自身不计，其他柱同干及各支藏干均有独立位置。
 // detectGejuCombination 和 computeShiShenPower 共用此收集逻辑，避免重复实现。
 func collectTenGods(dayGan, dayWx string, allGan, allZhi []string,
 	stemWx, generates map[string]string,
@@ -119,7 +122,7 @@ func collectTenGods(dayGan, dayWx string, allGan, allZhi []string,
 	posNames := []string{"年", "月", "日", "时"}
 	out := []tenGodInfo{}
 	for i, g := range allGan {
-		if g == dayGan {
+		if i == dayPillarIndex {
 			continue
 		}
 		tg := tenGodOf(g, dayGan, stemWx[g], dayWx, generates)
@@ -127,9 +130,6 @@ func collectTenGods(dayGan, dayWx string, allGan, allZhi []string,
 	}
 	for i, z := range allZhi {
 		for j, hg := range branchHidegan[z] {
-			if hg == dayGan {
-				continue
-			}
 			tg := tenGodOf(hg, dayGan, stemWx[hg], dayWx, generates)
 			out = append(out, tenGodInfo{
 				god:       tg,

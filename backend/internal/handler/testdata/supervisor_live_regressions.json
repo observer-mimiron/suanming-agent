@@ -1,0 +1,149 @@
+{
+  "c03": {
+    "trace_id": "trc_aae7fbde7388",
+    "message": "我有两个女儿，姐姐上初中，妹妹上小学。我想看看她明年的学业，得先给你什么资料？",
+    "decision": {
+      "pending_action": "resume",
+      "answer_parts": [
+        {
+          "kind": "reading",
+          "question": "姐姐（初中生）明年的学业运势",
+          "source": "explicit",
+          "anchor": "看看她明年的学业",
+          "subjects": [
+            "姐姐"
+          ],
+          "period_text": "明年"
+        }
+      ],
+      "conversation_intent": "meta_help",
+      "primary_domain": "bazi",
+      "secondary_domains": [
+        "ziwei"
+      ],
+      "task_intent": "collect_profile",
+      "needs_clarification": true,
+      "clarification_question": "要看你两个女儿明年的学业，需要分别提供两人的出生资料：出生年月日、出生时辰（尽量精确到几点几分）、出生地城市，以及确认「明年」是否指2027年。",
+      "confidence": 0.75,
+      "slots": {
+        "question_text": "两个女儿明年的学业",
+        "time_scope": "明年（2027年）",
+        "target_subject": "两个女儿（姐姐上初中、妹妹上小学）",
+        "language": "zh"
+      },
+      "policy_hints": {
+        "needs_knowledge": true,
+        "qimen_mode": "none",
+        "profile_requirement": "full"
+      }
+    }
+  },
+  "c08": {
+    "trace_id": "trc_6b9b5a3f2db3",
+    "message": "那先看妹妹。我想问她明年读书会不会太累。她是2016年9月8日生的，女，北京，具体几点我得问问她爸。还差什么？",
+    "decision": {
+      "answer_parts": [
+        {
+          "kind": "reading",
+          "question": "妹妹明年读书会不会太累",
+          "source": "explicit",
+          "anchor": "我想问她明年读书会不会太累",
+          "subjects": [
+            "妹妹"
+          ],
+          "period_text": "明年",
+          "style": "学业压力与身心状态"
+        }
+      ],
+      "conversation_intent": "consult",
+      "primary_domain": "ziwei",
+      "secondary_domains": [
+        "bazi"
+      ],
+      "task_intent": "collect_profile",
+      "needs_clarification": true,
+      "clarification_question": "妹妹的资料已收下：2016年9月8日、女、北京。目前还缺**出生时辰**（几点几分，越具体越好）；拿到时辰后就可以起盘看她明年的学业压力与身心状态。另外想确认一下：明年指的是2027年（她虚岁/周岁上小学的阶段），对吗？",
+      "confidence": 0.8,
+      "slots": {
+        "profile": {
+          "birthplace": "北京",
+          "day": 8,
+          "gender": "女",
+          "month": 9,
+          "year": 2016
+        },
+        "question_text": "妹妹明年读书会不会太累",
+        "time_scope": "明年（2027年）",
+        "target_subject": "妹妹",
+        "language": "zh"
+      },
+      "policy_hints": {
+        "needs_knowledge": true,
+        "qimen_mode": "none",
+        "profile_requirement": "full"
+      }
+    }
+  },
+  "c05": {
+    "trace_id": "trc_2cf9683622ce",
+    "message": "我最近第一次带新人，工作总忍不住自己接回来。能用八字和紫微分别看看，我带人有什么容易踩的坑？最后给我一条明天就能试的建议。说人话就行。",
+    "decision": {
+      "answer_parts": [
+        {
+          "kind": "reading",
+          "question": "用八字看第一次带新人、容易把工作接回来这件事，带人时容易踩的坑",
+          "source": "explicit",
+          "anchor": "能用八字和紫微分别看看，我带人有什么容易踩的坑？",
+          "subjects": [
+            "我"
+          ],
+          "method_text": "八字"
+        },
+        {
+          "kind": "reading",
+          "question": "用紫微看带新人的宫位结构（如命宫、事业、人际），容易踩的坑",
+          "source": "explicit",
+          "anchor": "能用八字和紫微分别看看，我带人有什么容易踩的坑？",
+          "subjects": [
+            "我"
+          ],
+          "method_text": "紫微"
+        },
+        {
+          "kind": "synthesis",
+          "question": "综合两盘给出一条明天就能试的带人建议",
+          "source": "explicit",
+          "anchor": "最后给我一条明天就能试的建议",
+          "subjects": [
+            "我"
+          ],
+          "style": "说人话",
+          "depends_on": [
+            0,
+            1
+          ]
+        }
+      ],
+      "conversation_intent": "consult",
+      "primary_domain": "bazi",
+      "secondary_domains": [
+        "ziwei"
+      ],
+      "task_intent": "cross_domain_consult",
+      "parallelizable": true,
+      "confidence": 0.92,
+      "slots": {
+        "question_text": "我最近第一次带新人，工作总忍不住自己接回来。用八字和紫微分别看看我带人容易踩的坑，最后给一条明天就能试的建议。",
+        "target_subject": "自己",
+        "language": "zh"
+      },
+      "policy_hints": {
+        "bazi_topic_only": true,
+        "needs_knowledge": true,
+        "qimen_mode": "none",
+        "profile_requirement": "full",
+        "can_reuse_session_profile": true
+      }
+    }
+  }
+}

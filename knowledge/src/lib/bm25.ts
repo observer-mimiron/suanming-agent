@@ -1,3 +1,5 @@
+// 本文件属于词法检索层，让提问和页面共用分词与 BM25 计分。
+// 最终选取哪一章和展示什么引文由上层检索器决定。
 import { readWikiPage } from "./wiki";
 import type { IndexEntry } from "./types";
 import { BM25_K1, BM25_B, TITLE_BOOST } from "./constants";
@@ -43,18 +45,26 @@ const CJK_RE = /[一-鿿㐀-䶿]/;
  * Tokenize a string into lowercase words, filtering out stop words and
  * very short tokens.
  *
- * When the text contains CJK characters, uses jieba (segmentit) for
- * Chinese-aware word segmentation. Falls back to whitespace/punctuation
- * splitting for pure Latin text.
+ * 中文词保留分词结果，并补充分词未覆盖的相邻字对和独立单字；
+ * 这样古籍术语即使在问句与原文中分词不同仍可匹配。
  */
 export function tokenize(text: string): string[] {
   const lower = text.toLowerCase();
   if (CJK_RE.test(lower)) {
     const seg = getSegment();
-    return seg
+    const words = seg
       .doSegment(lower)
       .map((r) => r.w)
       .filter((w) => w.trim().length >= 2 && !STOP_WORDS.has(w));
+    const segmented = new Set(words);
+    for (const run of lower.match(/[一-鿿㐀-䶿]+/g) ?? []) {
+      if (run.length === 1) words.push(run);
+      for (let i = 1; i < run.length; i++) {
+        const pair = run.slice(i - 1, i + 1);
+        if (!segmented.has(pair)) words.push(pair);
+      }
+    }
+    return words;
   }
   return lower
     .split(/[^a-z0-9]+/)

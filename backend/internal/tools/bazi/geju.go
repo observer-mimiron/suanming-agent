@@ -166,8 +166,8 @@ func determineGeju(monthZhi, dayGan, dayWx string, allGan []string,
 	}
 
 	ganSet := map[string]bool{}
-	for _, g := range allGan {
-		if g == dayGan {
+	for i, g := range allGan {
+		if i == dayPillarIndex {
 			continue
 		}
 		ganSet[g] = true
@@ -207,17 +207,10 @@ func determineGeju(monthZhi, dayGan, dayWx string, allGan []string,
 	return mainGeju, fmt.Sprintf("月令%s本气%s未透，先以本气十神%s定主格为%s", monthZhi, mainHidden, mainTenGod, mainGeju), "浊"
 }
 
-// refineShangGuan 仅记录官星是否透干，避免把“官未透”误写成“命盘无官星”。
-// 藏官是否影响伤尽属于流派裁断，必须保留给上游 rule profile。
-func refineShangGuan(gejuName, gejuBasis, dayGan string, allGan []string, stemWx map[string]string, generates map[string]string) (string, string) {
-	dayWx := stemWx[dayGan]
-	for _, g := range allGan {
-		if g == dayGan {
-			continue
-		}
-		if ke[stemWx[g]] == dayWx {
-			return "伤官格(见官)", gejuBasis + "；命盘有官星透出，伤官见官，需注意破格风险"
-		}
+// refineShangGuan 按已计算的正官透干位置细分伤官候选。藏官留给后续格局判断。
+func refineShangGuan(gejuBasis string, officerVisible bool) (string, string) {
+	if officerVisible {
+		return "伤官格(见官)", gejuBasis + "；命盘有正官透出，伤官见官，需注意破格风险"
 	}
 	return "伤官格(官未透)", gejuBasis + "；官星未透干，伤尽与否仍须结合藏官与所选流派裁断"
 }
@@ -349,8 +342,8 @@ func checkGejuChengbai(gejuName, dayGan string, allGan []string,
 	}
 
 	visibleTenGods := map[string]bool{}
-	for _, g := range allGan {
-		if g == dayGan {
+	for i, g := range allGan {
+		if i == dayPillarIndex {
 			continue
 		}
 		visibleTenGods[tenGodOf(g, dayGan, stemWx[g], stemWx[dayGan], generates)] = true

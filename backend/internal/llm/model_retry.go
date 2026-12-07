@@ -44,7 +44,8 @@ func ModelCallRetryDecision(ctx context.Context, rc *adk.RetryContext) *adk.Retr
 	if rc.Err != nil {
 		retry = shouldRetryModelCallError(rc.Err)
 		reason = modelRetryReason(rc.Err)
-	} else if rc.OutputMessage == nil || strings.TrimSpace(rc.OutputMessage.Content) == "" {
+	} else if rc.OutputMessage == nil || (strings.TrimSpace(rc.OutputMessage.Content) == "" && len(rc.OutputMessage.ToolCalls) == 0) {
+		// 调用工具本身就是模型的输出，参数是否合法由工具合同校验。
 		retry = true
 	}
 	if retry {
@@ -67,7 +68,7 @@ func modelRetryReason(err error) string {
 	if errors.As(err, &netErr) && netErr.Timeout() {
 		return "network_timeout"
 	}
-	if status, ok := modelRetryHTTPStatus(err); ok {
+	if status, ok := ModelHTTPStatus(err); ok {
 		return "http_" + strconv.Itoa(status)
 	}
 	return "transport_error"
@@ -86,7 +87,7 @@ func shouldRetryModelCallError(err error) bool {
 	if errors.As(err, &netErr) && netErr.Timeout() {
 		return true
 	}
-	if status, ok := modelRetryHTTPStatus(err); ok {
+	if status, ok := ModelHTTPStatus(err); ok {
 		return HTTPStatusRetryable(status)
 	}
 	return false
@@ -101,9 +102,8 @@ func HTTPStatusRetryable(status int) bool {
 	return status >= 500 && status <= 599
 }
 
-// modelRetryHTTPStatus 从常见模型 SDK 错误中提取 HTTP 状态码。
-// 它避免把供应商 SDK 类型引入 LLM retry 合同。
-func modelRetryHTTPStatus(err error) (int, bool) {
+// ModelHTTPStatus 从模型 SDK 错误及其包装中提取 HTTP 状态码，供调用重试与路由降级共用。
+func ModelHTTPStatus(err error) (int, bool) {
 	for cur := err; cur != nil; cur = errors.Unwrap(cur) {
 		if status, ok := statusFromErrorFields(cur); ok {
 			return status, true

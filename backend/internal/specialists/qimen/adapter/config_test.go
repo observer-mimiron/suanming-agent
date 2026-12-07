@@ -1,6 +1,9 @@
 package adapter
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestToolNamesContainsCatalog(t *testing.T) {
 	cfg := GetConfig()
@@ -19,24 +22,14 @@ func TestToolNamesContainsCatalog(t *testing.T) {
 	}
 }
 
-func TestInstructionContainsAgenticRAG(t *testing.T) {
+func TestInstructionGroundsTimeDutyAndClassicalEvidence(t *testing.T) {
 	cfg := GetConfig()
 	keywords := []string{
-		"目录探索", "证据规划", "质量评估", "条件重搜",
-		"knowledge_catalog", "系统限制",
+		"value_star", "value_door", "不能推荐具体钟点", "knowledge_catalog", "结束检索", "逐字原文",
 	}
 	for _, kw := range keywords {
-		if !containsStr(cfg.Instruction, kw) {
+		if !strings.Contains(cfg.Instruction, kw) {
 			t.Errorf("instruction missing keyword: %q", kw)
 		}
 	}
-}
-
-func containsStr(s, substr string) bool {
-	for i := 0; i <= len(s)-len(substr); i++ {
-		if s[i:i+len(substr)] == substr {
-			return true
-		}
-	}
-	return false
 }

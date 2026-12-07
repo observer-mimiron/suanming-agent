@@ -16,7 +16,7 @@ func mergeCitations(base []baziCitation, adds ...baziCitation) []baziCitation {
 	for _, add := range adds {
 		duplicate := false
 		for _, item := range out {
-			if item.Classic == add.Classic && strings.Join(item.Quotes, "\n") == strings.Join(add.Quotes, "\n") {
+			if item.Classic == add.Classic && item.Chapter == add.Chapter && strings.Join(item.Quotes, "\n") == strings.Join(add.Quotes, "\n") {
 				duplicate = true
 				break
 			}
@@ -53,7 +53,7 @@ func projectCanonicalStaticSynthesis(state baziCharterState, c baziCanonicalSynt
 	patternEvaluation := strings.TrimSpace(c.PatternEvaluation)
 	counterEvidence := firstNonEmptyTrim(strings.Join(c.Limitations, "；"), c.MainAxis.Boundary, c.Pattern.Boundary, "本轮未形成额外反证。")
 	axisConsistency := firstNonEmptyTrim(c.MainAxis.Boundary, c.Pattern.Boundary, "主轴边界以已覆盖证据为准。")
-	strengthBalance := firstNonEmptyTrim(c.Strength.Verdict, strengthEvidenceSummary(state.Input.Yongshen), "本轮未形成强弱裁断。")
+	strengthBalance := firstNonEmptyTrim(c.Strength.Verdict, bazidomain.StrengthEvidenceSummary(state.Input.Yongshen), "本轮未形成强弱裁断。")
 	tiaohouAnchor := firstNonEmptyTrim(c.Tiaohou.Verdict, "本轮只确认季节环境与调候边界。")
 	capsule := bazidomain.FactCapsuleForState(state)
 	if strings.TrimSpace(c.Tiaohou.Verdict) == "" && !capsule.FireEffectivenessKnown {

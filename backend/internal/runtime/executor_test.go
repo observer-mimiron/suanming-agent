@@ -24,8 +24,8 @@ func TestExecutor_RouterField(t *testing.T) {
 	}
 }
 
-func TestHasCurrentBaziLiuNianRequiresSameDayAndSelectionMetadata(t *testing.T) {
-	now := time.Date(2026, time.July, 28, 15, 0, 0, 0, time.Local)
+func TestHasCurrentBaziLiuNianRequiresSameMinuteAndSelectionMetadata(t *testing.T) {
+	now := time.Date(2026, time.July, 28, 12, 0, 53, 0, time.Local)
 	valid := map[string]any{
 		"liunian_target_at":       "2026-07-28 12:00:00",
 		"liunian_ganzhi":          "丙午",
@@ -37,6 +37,9 @@ func TestHasCurrentBaziLiuNianRequiresSameDayAndSelectionMetadata(t *testing.T) 
 	}
 	if hasCurrentBaziLiuNian(map[string]any{}, now) {
 		t.Fatal("empty liunian cache must be recalculated")
+	}
+	if hasCurrentBaziLiuNian(valid, now.Add(time.Minute)) {
+		t.Fatal("another target minute may cross a luck-period boundary")
 	}
 	valid["liunian_target_at"] = "2026-07-27 12:00:00"
 	if hasCurrentBaziLiuNian(valid, now) {

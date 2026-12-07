@@ -25,6 +25,7 @@ type AnalysisPlan struct {
 type ChartFacts struct {
 	PillarsSummary         string
 	DayMaster              string
+	Strength               string
 	StrengthEvidence       string
 	PatternSummary         string
 	LiunianGanZhi          string
@@ -57,13 +58,8 @@ type EvidenceBundle struct {
 // Citation 是一条可展示的古籍引用。
 type Citation struct {
 	Classic string
+	Chapter string
 	Quotes  []string
-}
-
-// StrengthJudgment 是已通过合同的强弱结论与依据。
-type StrengthJudgment struct {
-	Conclusion string
-	Reasoning  string
 }
 
 // UsageLayers 分开扶抑和调候两个取用视角，避免展示层合并语义。
@@ -86,8 +82,6 @@ type StaticSynthesis struct {
 	CounterEvidence   string
 	TiaohouConstraint string
 	TiaohouAnchor     string
-	StrengthBalance   string
-	Strength          StrengthJudgment
 	Usage             UsageLayers
 	ReasoningSummary  string
 	TopicDirectAnswer string

@@ -119,12 +119,9 @@ func TestPreflight_ClarificationRouteShortCircuits(t *testing.T) {
 	}
 }
 
-func TestPreflight_BaziCompleteBirthInputIgnoresGenericClarification(t *testing.T) {
+func TestPreflight_BaziCompleteBirthInputPreservesClarification(t *testing.T) {
 	st := state.NewSession("test-session")
-	route := routeWithHints("bazi", "amend_profile", "none", "full")
-	route.NeedsClarification = true
-	route.ClarificationQuestion = "请问您想咨询哪方面？"
-	route.Slots.Profile = map[string]any{
+	profile := map[string]any{
 		"birthplace": "南京",
 		"year":       1994.0,
 		"month":      1.0,
@@ -133,9 +130,56 @@ func TestPreflight_BaziCompleteBirthInputIgnoresGenericClarification(t *testing.
 		"gender":     "女",
 	}
 
-	result := preflight(st, route, "1994年1月21日20点30分 女 南京", nil)
-	if result.ShortCircuit {
-		t.Fatalf("complete bazi birth input should execute, got TurnType=%q Text=%q", result.TurnType, result.Text)
+	for _, task := range []string{"collect_profile", "amend_profile"} {
+		route := routeWithHints("bazi", task, "none", "full")
+		route.Slots.Profile = profile
+		route.NeedsClarification = true
+		route.ClarificationQuestion = "请问您想咨询哪方面？"
+		route.Gate.Reason = "consultation_goal_unclear"
+		result := preflight(st, route, "八字 1994年1月21日20点30分 女 南京", nil)
+		if !result.ShortCircuit || result.TurnType != "clarification" || result.Text != route.ClarificationQuestion {
+			t.Errorf("%s: clarification lost with complete birth information: %+v", task, result)
+		}
+		route.NeedsClarification = false
+		result = preflight(st, route, "帮我整体分析八字 1994年1月21日20点30分 女 南京", nil)
+		if result.ShortCircuit {
+			t.Errorf("%s: explicit consultation should proceed: %+v", task, result)
+		}
+	}
+}
+
+func TestPreflight_BirthProfileDoesNotSuppressImportantClarification(t *testing.T) {
+	st := makeSession(true, false, false)
+	for _, reason := range []string{"low_confidence", "consultation_method_conflict"} {
+		route := routeWithHints("bazi", "collect_profile", "none", "full")
+		route.NeedsClarification = true
+		route.ClarificationQuestion = "请确认您的问题。"
+		route.Gate.Reason = reason
+		result := preflight(st, route, "我出生于1990年5月20日，想用八字看此次面试", nil)
+		if !result.ShortCircuit || result.Text != route.ClarificationQuestion {
+			t.Errorf("%s: %+v", reason, result)
+		}
+	}
+}
+
+func TestPreflight_AlreadySelectedConsultationDoesNotAskForTopicAgain(t *testing.T) {
+	for _, withExistingGuidance := range []bool{false, true} {
+		st := makeSession(true, false, false)
+		if withExistingGuidance {
+			st.Guidance = &state.GuidanceState{DirectiveKind: "choose_topic"}
+		}
+		route := routeWithHints("bazi", "fortune_followup", "none", "full")
+		route.Gate.Reason = "consultation_goal_selected"
+		result := preflight(st, route, "事业", nil)
+		if result.ShortCircuit {
+			t.Errorf("existing guidance=%t: selected topic should execute: %+v", withExistingGuidance, result)
+		}
+		route.NeedsClarification = true
+		route.ClarificationQuestion = "请确认对象。"
+		result = preflight(st, route, "事业", nil)
+		if !result.ShortCircuit || result.Text != route.ClarificationQuestion {
+			t.Errorf("existing guidance=%t: other clarification lost: %+v", withExistingGuidance, result)
+		}
 	}
 }
 
@@ -553,7 +597,7 @@ func TestPreflight_ReusedArtifactFollowupShortCircuitsDirectly(t *testing.T) {
 		"domain":  "bazi",
 		"summary": "上轮已经判断事业主线可走稳。",
 	})
-	manager := &Manager{}
+	manager := NewManager(coveredArtifactChat("上轮已经判断事业主线可走稳"))
 	route := routeWithHints("bazi", "fortune_followup", "none", "full")
 	plan := manager.BuildExecutionPlan(st, route, "那事业具体怎么推进")
 

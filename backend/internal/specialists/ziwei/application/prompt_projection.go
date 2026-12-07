@@ -6,6 +6,7 @@ package application
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"strings"
 )
 
@@ -18,42 +19,38 @@ func BuildDataBlock(zr map[string]any) string {
 
 	var sb strings.Builder
 
-	// 命宫主星
-	if palaces, ok := zr["palaces"].([]interface{}); ok {
-		for _, p := range palaces {
-			if pm, ok := p.(map[string]interface{}); ok {
-				name, _ := pm["name"].(string)
-				if name == "命宫" || name == "身宫" {
-					var stars []string
-					if ms, ok := pm["major_stars"].([]interface{}); ok {
-						for _, s := range ms {
-							if sm, ok := s.(map[string]interface{}); ok {
-								if sn, ok := sm["name"].(string); ok {
-									stars = append(stars, sn)
-								}
-							}
-						}
-					}
-					sb.WriteString(fmt.Sprintf("**%s主星**：%s\n", name, strings.Join(stars, "、")))
-				}
-			}
+	facts := ReadNatalFacts(zr)
+	for _, palace := range facts.Palaces {
+		name := palace.Name
+		if !strings.HasSuffix(name, "宫") {
+			name += "宫"
+		}
+		writePalaceFacts(&sb, name, palace)
+		if palace.Body && name != "身宫" {
+			writePalaceFacts(&sb, "身宫", palace)
 		}
 	}
-
-	// 生年年柱
-	if fp, ok := zr["four_pillars"].(map[string]interface{}); ok {
-		if yp, ok := fp["年柱"].(string); ok && yp != "" {
-			sb.WriteString(fmt.Sprintf("**生年年柱**：%s\n", yp))
-		}
+	if len(facts.Palaces) == 0 && facts.SoulBranch != "" {
+		writePalaceFacts(&sb, "命宫", facts.SoulPalace())
 	}
-
-	// 五行局
-	if wx, ok := zr["wuxing_ju"].(string); ok && wx != "" {
-		sb.WriteString(fmt.Sprintf("**五行局**：%s\n", wx))
+	if facts.YearPillar != "" {
+		fmt.Fprintf(&sb, "**生年年柱**：%s\n", facts.YearPillar)
+	}
+	if facts.FiveElementsClass != "" {
+		fmt.Fprintf(&sb, "**五行局**：%s\n", facts.FiveElementsClass)
 	}
 
 	// 流年
 	if liunian, ok := zr["liunian"].(map[string]interface{}); ok {
+		if palace, present := liunian["age_palace"]; present {
+			if name, _ := palace.(string); strings.TrimSpace(name) != "" {
+				fmt.Fprintf(&sb, "**小限宫位**：%s宫\n", strings.TrimSuffix(strings.TrimSpace(name), "宫"))
+			}
+			// 当前流年工具只算小限。保留原资产字段，给专家展示有明确口径的名称。
+			sb.WriteString("**流年命宫**：未提供\n")
+			liunian = maps.Clone(liunian)
+			delete(liunian, "age_palace")
+		}
 		sb.WriteString("**流年数据**：")
 		if j, err := json.Marshal(liunian); err == nil {
 			sb.WriteString(string(j))
@@ -72,4 +69,20 @@ func BuildDataBlock(zr map[string]any) string {
 
 	sb.WriteString("\n**⚠️ 紫微命盘数据已就绪，直接引用解读，禁止调用 ziwei_calc/ziwei_liunian。**\n")
 	return sb.String()
+}
+
+// writePalaceFacts 将宫位、主辅星及已有的本命星曜状态并列投影；资料缺失时不推断其值。
+func writePalaceFacts(sb *strings.Builder, name string, palace PalaceFact) {
+	if palace.Branch != "" {
+		fmt.Fprintf(sb, "**%s地支**：%s\n", name, palace.Branch)
+	}
+	if palace.MajorStars != "" {
+		fmt.Fprintf(sb, "**%s主星**：%s\n", name, palace.MajorStars)
+	}
+	if palace.MajorDetails != "" {
+		fmt.Fprintf(sb, "**%s主星状态**：%s\n", name, palace.MajorDetails)
+	}
+	if palace.MinorStars != "" {
+		fmt.Fprintf(sb, "**%s辅星**：%s\n", name, palace.MinorStars)
+	}
 }

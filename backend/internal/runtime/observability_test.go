@@ -330,8 +330,8 @@ func TestPrefillBazi_EmitsEnrichedChartPayload(t *testing.T) {
 	reg.Register(stubTool{
 		name: "bazi_liunian",
 		result: map[string]any{
-			"target_year": 2026,
-			"summary":     "流年观察",
+			"liunian_year": 2026, "liunian_ganzhi": "丙午", "liunian_target_at": "2026-08-05 12:00:00",
+			"current_dayun_selection": "date_boundary",
 		},
 	})
 
@@ -408,8 +408,8 @@ func TestPrefill_FortuneFollowupDoesNotReemitCachedBaziChart(t *testing.T) {
 	reg.Register(stubTool{
 		name: "bazi_liunian",
 		result: map[string]any{
-			"target_year": 2026,
-			"summary":     "流年观察",
+			"liunian_year": 2026, "liunian_ganzhi": "丙午", "liunian_target_at": "2026-08-05 12:00:00",
+			"current_dayun_selection": "date_boundary",
 		},
 	})
 
@@ -449,7 +449,10 @@ func TestPrefill_FortuneFollowupDoesNotReemitCachedBaziChart(t *testing.T) {
 		Requirements: selectArtifactRequirements(st, []string{"bazi"}),
 	}
 
-	exec.prefill(context.Background(), sink, st, plan, vals)
+	st.PublishedNatalCharts = map[string]bool{"bazi-chart:" + st.ActiveFocus.ProfileRevisionID: true}
+	publication := newChartPublicationSink(sink, st, route, "追问运势")
+	exec.prefill(context.Background(), publication, st, plan, vals)
+	publication.commit()
 
 	if len(sink.events) != 0 {
 		t.Fatalf("events = %d, want 0 for cached bazi follow-up", len(sink.events))

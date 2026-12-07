@@ -1,4 +1,5 @@
-// Package tracing 暂与 tracing.go 共享包注释，本文件提供上下文中的 Trace 存取方法。
+// 本文件属于追踪层，负责通过请求上下文取得追踪并安全记录根属性。
+// 并行领域共享追踪；领域状态由调用方持有。
 
 package tracing
 
@@ -51,6 +52,8 @@ func SetTraceAttribute(ctx context.Context, key string, value any) {
 	if t == nil || key == "" {
 		return
 	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
 	if t.Attributes == nil {
 		t.Attributes = map[string]any{}
 	}
@@ -67,6 +70,11 @@ func SetTraceAttributes(ctx context.Context, attrs map[string]any) {
 	for k, v := range attrs {
 		SetTraceAttribute(ctx, k, v)
 	}
+}
+
+// PrivateWorkerContext 隔离尚未核准的专家消息；请求取消和预算仍向下传递。
+func PrivateWorkerContext(ctx context.Context) context.Context {
+	return context.WithValue(contextWithTrace(ctx, nil), einoCallbackSpanKey_, noopSpan{})
 }
 
 // contextWithTrace 将 TurnTrace 存入 context，供下游代码通过 TraceFromContext 取回。

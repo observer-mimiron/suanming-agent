@@ -4,6 +4,9 @@
 package runtime
 
 import (
+	"context"
+	"strings"
+
 	"github.com/observer-mimiron/suanming-agent/internal/contracts"
 	"github.com/observer-mimiron/suanming-agent/internal/guidance"
 	"github.com/observer-mimiron/suanming-agent/internal/intent"
@@ -38,6 +41,10 @@ func preflight(st *state.SessionState, route policy.ApprovedRoute, message strin
 // preflightWithPlan 是生产主链使用的 preflight 入口。
 // 这里明确消费 manager 下发的 ExecutionPlan，避免 preflight 自己再做一套 follow-up 策略判断。
 func preflightWithPlan(st *state.SessionState, plan ExecutionPlan, message string, router intent.Router) preflightResult {
+	return preflightWithContext(context.Background(), st, plan, message, router)
+}
+
+func preflightWithContext(ctx context.Context, st *state.SessionState, plan ExecutionPlan, message string, router intent.Router) preflightResult {
 	route := plan.Route
 	// preflight 必须保持纯函数，不直接写 session；但首轮 collect_profile 时，
 	// route.Slots.Profile 已经承载了本轮刚提取出的资料。这里克隆一份 workingState
@@ -48,6 +55,30 @@ func preflightWithPlan(st *state.SessionState, plan ExecutionPlan, message strin
 	} else if len(route.Slots.Profile) > 0 {
 		workingState = st.Clone()
 		workingState.MergeProfile(route.Slots.Profile)
+	}
+	if route.Gate.Reason == "subject_profile_missing" {
+		return preflightResult{ShortCircuit: true, TurnType: "ask_missing_profile", Text: route.ClarificationQuestion}
+	}
+	if route.Gate.Reason != "subject_ambiguous" && (route.PrimaryDomain == "bazi" || route.PrimaryDomain == "ziwei") {
+		profile := workingState.ActiveProfile()
+		hour, recorded := profile["hour"]
+		if _, known := state.BirthHour(hour); intent.UnknownBirthHour(message) || recorded && !known {
+			text := "出生时辰未知，无法排出完整的八字命盘。"
+			if plan.ChartFact == soulStarsFact || strings.Contains(message, "命宫主星") || strings.Contains(message, "命宫的主星") {
+				text = "出生时辰未知，无法确定紫微命宫主星。"
+			} else if route.PrimaryDomain == "ziwei" {
+				text = "出生时辰未知，无法确定紫微命盘。"
+			}
+			return preflightResult{ShortCircuit: true, TurnType: "clarification", Text: text}
+		}
+		if missing := workingState.MissingFields(); len(missing) == 1 && missing[0] == "hour" {
+			return preflightResult{ShortCircuit: true, TurnType: "ask_missing_profile", Text: "还缺出生时辰，请提供出生时辰或钟表时间。"}
+		}
+	}
+	if (plan.ChartFact != "" || route.Gate.Reason == "multiple_target_years" || route.Gate.Reason == "subject_ambiguous") && route.NeedsClarification {
+		return preflightResult{ShortCircuit: true, TurnType: "clarification", Text: guidance.Render(guidance.Request{
+			Boundary: guidance.BoundaryClarificationFallback, Context: guidance.Context{ClarificationQuestion: route.ClarificationQuestion},
+		})}
 	}
 	if needsGenderClarification(workingState.ActiveProfile(), route) {
 		return preflightResult{
@@ -63,9 +94,22 @@ func preflightWithPlan(st *state.SessionState, plan ExecutionPlan, message strin
 			Text:         "目前仅支持 1900 至 2100 年的出生年份，请确认后重新输入。",
 		}
 	}
+	if plan.ChartFact != "" {
+		if !workingState.IsProfileComplete() && !hasReusableResultForDomain(workingState, route.PrimaryDomain) {
+			return preflightResult{ShortCircuit: true, TurnType: "ask_missing_profile", Text: guidance.Render(guidance.Request{Boundary: guidance.BoundaryAskFullProfile})}
+		}
+		// 对象、资料已核实后，字段查询只需要进入原有 prefill，不进入泛咨询引导。
+		return preflightResult{}
+	}
+
+	// 用户已选定术数和问题时直接问缺少的资料，避免“事业”触发第二次选题。
+	if route.Gate.Reason == "profile_incomplete" && !workingState.IsProfileComplete() && usesNatalQuestion(route) && route.Slots.QuestionText != "" &&
+		(intent.MentionsBaziMethod(message) || intent.MentionsZiweiMethod(message) || route.Slots.TimeScope != "") {
+		return preflightResult{ShortCircuit: true, TurnType: "ask_missing_profile", Text: guidance.Render(guidance.Request{Boundary: guidance.BoundaryAskFullProfile})}
+	}
 
 	// 1. sniff + guidance 判定（code-owned 路径）
-	if shouldHandleGuidance(st, route, message, router) {
+	if shouldHandleGuidance(ctx, st, route, message, router) {
 		var next *state.GuidanceState
 		var currentGuidance *state.GuidanceState
 		if st != nil {
@@ -129,11 +173,9 @@ func preflightWithPlan(st *state.SessionState, plan ExecutionPlan, message strin
 		// next == nil && not guided_fallback acceptance → guidance complete, fall through
 	}
 
-	// 2. collect_profile 时，根据资料完整度决定是否短路。
-	if route.TaskIntent == "collect_profile" {
-		if workingState.IsProfileComplete() {
-			return preflightResult{}
-		}
+	// 2. 收集资料时只处理缺失字段；资料齐全后仍需检查用户问题和路由澄清。
+	if (route.TaskIntent == "collect_profile" || route.TaskIntent == "amend_profile") &&
+		(route.PrimaryDomain == "bazi" || route.PrimaryDomain == "ziwei") && !workingState.IsProfileComplete() {
 		if state.NormalizeGender(workingState.ActiveProfile()["gender"]) == "" {
 			_, hasHour := workingState.Profile["hour"]
 			_, hasDay := workingState.Profile["day"]
@@ -167,9 +209,8 @@ func preflightWithPlan(st *state.SessionState, plan ExecutionPlan, message strin
 		}
 	}
 
-	// 3. supervisor 明确要求澄清。完整八字出生资料本身就是可执行请求，
-	// 不能因路由模型偶发追问“想看哪方面”而短路稳定性主链。
-	if route.NeedsClarification && !shouldBypassBaziBirthClarification(workingState, route, message) {
+	// 3. supervisor 或 manager 明确要求澄清时，完整资料不能代替用户选择咨询内容。
+	if route.NeedsClarification {
 		boundary := guidance.BoundaryClarificationFallback
 		if route.ClarificationQuestion == "" {
 			switch {
@@ -275,37 +316,23 @@ func needsBirthYearClarification(profile map[string]any, route policy.ApprovedRo
 	return year < 1900 || year > 2100
 }
 
-// shouldBypassBaziBirthClarification lets a complete BaZi birth-data turn
-// proceed to the default full reading even when the route model asks a generic
-// topic clarification. Missing-profile or non-BaZi clarification still blocks.
-func shouldBypassBaziBirthClarification(st *state.SessionState, route policy.ApprovedRoute, message string) bool {
-	if st == nil || route.PrimaryDomain != "bazi" || !st.IsProfileComplete() {
-		return false
-	}
-	if !intent.ContainsBirthInfo(message) && len(route.Slots.Profile) == 0 {
-		return false
-	}
-	switch route.TaskIntent {
-	case "collect_profile", "amend_profile", "interpret_chart", "direct_bazi":
-		return true
-	default:
-		return false
-	}
-}
-
 // shouldHandleGuidance 判断本轮是否仍应由 guidance 接管。
 // 当 supervisor 已稳定判成 follow-up，且当前主域已有可复用命盘结果时，
 // 继续沿用旧 GuidanceState 会把正式追问误短路成 choose_topic / fallback 文案。
 // 这里显式放行 execution path，避免“陈旧 guidance 劫持已明确的追问”。
-func shouldHandleGuidance(st *state.SessionState, route policy.ApprovedRoute, message string, router intent.Router) bool {
+func shouldHandleGuidance(ctx context.Context, st *state.SessionState, route policy.ApprovedRoute, message string, router intent.Router) bool {
+	// Manager 已识别本轮正在等待或已经选定咨询内容，避免宽泛词语引导覆盖明确选择。
+	if route.Gate.Reason == "consultation_goal_unclear" || route.Gate.Reason == "consultation_goal_selected" {
+		return false
+	}
 	if st == nil {
-		return ShouldEnterGuidance(router, message, route, st)
+		return shouldEnterGuidance(ctx, router, message, route, st)
 	}
 	if st.Guidance == nil {
 		if shouldBypassNewGuidance(st, route) {
 			return false
 		}
-		return ShouldEnterGuidance(router, message, route, st)
+		return shouldEnterGuidance(ctx, router, message, route, st)
 	}
 	if shouldBypassStaleGuidance(st, route, message) {
 		return false

@@ -4,8 +4,10 @@
 
 这套资料基于两类事实重写：
 
-- 仓库当前真实主链：`RouteAdvisor -> Policy Gate -> Manager -> ExecutionPlan -> Prefill -> specialist runner(s) -> manager compose -> final guard -> SSE`
+- 领域执行图的典型路径：`RouteAdvisor -> Policy Gate -> Manager -> ExecutionPlan -> Prefill -> specialist runner(s) -> manager compose -> final guard -> SSE`
 - 截至 **2026-07-18** 的公开技术资料，重点参考 OpenAI《A practical guide to building agents》、Anthropic《Building effective agents》、Langfuse observability 文档，以及 RAG 相关一手工程资料
+
+术语解释、已有盘面查值与多人补资料各有执行路径。讲当前实现时，可对照[本轮路径表](../architecture.md#本轮问题如何选择执行路径)与[最近验收](../../PROGRESS.md)。
 
 ## 学习顺序
 

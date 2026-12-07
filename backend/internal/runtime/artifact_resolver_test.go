@@ -99,8 +99,8 @@ func TestResolveArtifactFocus_TopicTargetDoesNotCreateSubject(t *testing.T) {
 	if plan.Route.Slots.QuestionText != "婚姻" {
 		t.Fatalf("QuestionText = %q, want 婚姻", plan.Route.Slots.QuestionText)
 	}
-	if len(plan.Requirements) != 2 || plan.Requirements[0].SubjectIDs[0] != st.ActiveSubject().ID {
-		t.Fatalf("requirements = %+v, want assets bound to self", plan.Requirements)
+	if len(plan.Requirements) != 1 || plan.Requirements[0].Kind != state.AssetKindZiweiChart || len(plan.Requirements[0].SubjectIDs) != 1 || plan.Requirements[0].SubjectIDs[0] != st.ActiveSubject().ID || plan.Requirements[0].OwnerRef.ID != st.ActiveFocus.ProfileRevisionID {
+		t.Fatalf("requirements = %+v, want ziwei chart bound to self and current profile", plan.Requirements)
 	}
 }
 

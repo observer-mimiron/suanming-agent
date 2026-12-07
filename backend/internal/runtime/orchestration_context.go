@@ -16,6 +16,7 @@ import (
 // orchestrationInit 携带本轮 Graph 的请求输入和会话引用。
 // 会话指针只供 runtime 节点执行既有读写合同，不进入 Graph checkpoint；跨轮状态仍由 PersistentStore 保存。
 type orchestrationInit struct {
+	assignments   *assignmentTurn
 	Session       *state.SessionState
 	Route         policy.ApprovedRoute
 	Plan          ExecutionPlan

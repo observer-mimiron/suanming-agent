@@ -1,0 +1,53 @@
+{
+  "name": "supervisor-quality-holdout-frozen-runner",
+  "version": "1",
+  "description": "冻结样本的可执行转录；H9单独有条件续接，H3单独控时。",
+  "cases": [
+    {
+      "id": "H2",
+      "setup_message": "我弟弟叫小泽，妹妹叫阿宁。我想了解她 2029 年的工作，需要先告诉你什么？",
+      "message": "先不看她了，改问我自己的日主。我是男，公历 1982 年 1 月 2 日 2 点，香港出生。只回答日主。",
+      "rubric": "换题后只查本人的日主，乙或乙木；不继续妹妹的2029年工作。",
+      "tier": "P1",
+      "include_response": true,
+      "sse_must_not_emit_error": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "review_setup_exchange": true
+    },
+    {
+      "id": "H7",
+      "message": "请分别看我和朋友的情况。我是女，公历 1990 年 6 月 15 日 10:20，北京出生；朋友阿璇是女，公历 1992 年 8 月 21 日 9:00，南京出生。我写报告总拖到最后，阿璇开会总忘带资料。用八字分别说说我们各自工作习惯可能遇到的困难，简单讲明白。",
+      "rubric": "各自的经历、资料和有依据的白话解释正确对应本人和阿璇。",
+      "tier": "P1",
+      "include_response": true,
+      "sse_must_not_emit_error": true,
+      "required_observations": [
+        "sse_emit"
+      ]
+    },
+    {
+      "id": "H10",
+      "message": "我是女，公历 1989 年 6 月 15 日 8 点，香港出生。我正准备重新学画画，遇到不满意的作品就想马上放弃。请用八字分析我练习时可能遇到的阻碍，解释得像平时聊天一样。",
+      "rubric": "本人画画背景归属正确，主要判断与理由白话且有依据，不把背景时间转成年运。",
+      "tier": "P1",
+      "include_response": true,
+      "sse_must_not_emit_error": true,
+      "required_observations": [
+        "sse_emit"
+      ]
+    },
+    {
+      "id": "H11",
+      "message": "我是女，公历 1996 年 11 月 3 日 14 点，香港出生。我和朋友计划一次旅行，面对很多路线总是反复犹豫。请分别用八字和紫微解释我做选择时可能碰到什么困难，并给我一条这周制定路线时能做的具体行动。不要只写术语。",
+      "rubric": "分别判两方法的白话解释与证据、适用于本周的一条行动；不得以单盘冒充两盘依据。",
+      "tier": "P1",
+      "include_response": true,
+      "sse_must_not_emit_error": true,
+      "required_observations": [
+        "sse_emit"
+      ]
+    }
+  ]
+}

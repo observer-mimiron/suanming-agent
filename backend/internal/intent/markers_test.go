@@ -5,6 +5,25 @@ package intent
 
 import "testing"
 
+func TestBirthHourUncertaintyDistinguishesStatementAndCondition(t *testing.T) {
+	for _, tc := range []struct {
+		text            string
+		unknown, stated bool
+	}{
+		{"家人都不知道时辰。", true, true},
+		{"如果出生时间不明，能排紫微盘吗？", true, false},
+		{"我不记得确切的出生时间。", true, true},
+		{"家人不知道时辰，但出生证写的是00:00。", false, false},
+		{"家人不知道时辰，今晚会议确定是21:00。", true, true},
+		{"我的出生时辰是子时。", false, false},
+	} {
+		unknown, stated := BirthHourUncertainty(tc.text)
+		if unknown != tc.unknown || stated != tc.stated {
+			t.Errorf("%s: (%t,%t), want (%t,%t)", tc.text, unknown, stated, tc.unknown, tc.stated)
+		}
+	}
+}
+
 func TestContainsBirthInfo(t *testing.T) {
 	cases := []string{
 		"1990年5月20日早上8点出生",
@@ -162,6 +181,23 @@ func TestContainsTimingKeyword_False(t *testing.T) {
 	for _, c := range cases {
 		if ContainsTimingKeyword(c) {
 			t.Errorf("ContainsTimingKeyword(%q) = true, want false", c)
+		}
+	}
+}
+
+// 选择行为和择时问事走不同的解读路径。
+func TestDecisionHabitIsNotEventTiming(t *testing.T) {
+	for _, tc := range []struct {
+		q     string
+		event bool
+	}{
+		{"从八字看我做选择时为什么总犹豫", false},
+		{"我做取舍和抉择时最在意什么", false},
+		{"我想为开张择时", true},
+		{"我做选择时很犹豫，想请你帮我择时", true},
+	} {
+		if IsEventQuestion(tc.q) != tc.event || IsGroundedEventQuestion(tc.q, tc.q, tc.q) != tc.event {
+			t.Errorf("事件归属错误：%s", tc.q)
 		}
 	}
 }

@@ -3,7 +3,9 @@
   "type": "object",
   "additionalProperties": false,
   "properties": {
-    "conversation_intent": { "type": "string", "enum": ["consult", "clarify", "smalltalk", "meta_help", "switch_topic"] },
+    "pending_action":{"type":"string","enum":["resume","cancel","replace","independent"]},
+    "answer_parts": {"type":"array","minItems":1,"items":{"type":"object","additionalProperties":false,"required":["kind","question","source","anchor"],"properties":{"kind":{"enum":["reading","comparison","synthesis","rephrase"]},"question":{"type":"string","minLength":1},"source":{"enum":["explicit","inferred","context"]},"anchor":{"type":"string","minLength":1},"subjects":{"type":"array","items":{"type":"string"}},"method_text":{"type":"string"},"period_text":{"type":"string"},"reading_scope":{"enum":["full","topic"]},"style":{"type":"string"},"depends_on":{"type":"array","uniqueItems":true,"items":{"type":"integer","minimum":0}}},"allOf":[{"if":{"properties":{"kind":{"const":"reading"}}},"else":{"not":{"required":["reading_scope"]}}}]}},
+    "conversation_intent": { "type": "string", "enum": ["consult", "clarify", "smalltalk", "meta_help", "explain_concept", "switch_topic"] },
     "primary_domain": { "type": "string", "enum": ["bazi", "qimen", "ziwei"] },
     "secondary_domains": { "type": "array", "items": { "type": "string" } },
     "task_intent": { "type": "string", "enum": ["collect_profile", "amend_profile", "fortune_followup", "direct_bazi", "cross_domain_consult", "interpret_chart", "timing_followup"] },
@@ -22,6 +24,7 @@
     "policy_hints": {
       "type": "object", "additionalProperties": false,
       "properties": {
+        "bazi_topic_only": { "type": "boolean" },
         "needs_knowledge": { "type": "boolean" }, "needs_qimen": { "type": "boolean" },
         "qimen_mode": { "type": "string", "enum": ["none", "supplement", "primary"] },
         "profile_requirement": { "type": "string", "enum": ["none", "full"] },

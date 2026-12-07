@@ -109,15 +109,12 @@ func (t *YongShenTool) Execute(_ context.Context, params map[string]any) (any, e
 	// 统计同五行天干数。sameElementCount 保留原始事实计数；
 	// sameStemScore 只把日主以外的同类透干计入扶身侧。
 	sameElementCount := 0
-	sameStemScore := 0
 	for _, g := range allGan {
 		if stemWx[g] == dayWx {
 			sameElementCount++
 		}
-		if g != dayGan && stemWx[g] == dayWx {
-			sameStemScore += visibleStemWeight()
-		}
 	}
+	sameStemScore := (sameElementCount - 1) * visibleStemWeight()
 	// 统计印星生扶数和生扶力度。透干印比藏支印更直接；
 	// 藏支印只作辅助资源，避免“藏庚”被放大成强印。
 	generateCount := 0
@@ -150,8 +147,8 @@ func (t *YongShenTool) Execute(_ context.Context, params map[string]any) (any, e
 		}
 	}
 	pressureCount := 0
-	for _, g := range allGan {
-		if g == dayGan {
+	for i, g := range allGan {
+		if i == dayPillarIndex {
 			continue
 		}
 		if wx := stemWx[g]; wx == drainWx || wx == wealthWx || wx == officerWx {
@@ -186,13 +183,12 @@ func (t *YongShenTool) Execute(_ context.Context, params map[string]any) (any, e
 	}
 	tiaohouFire := winterTiaohouFireStatus(season, allGan, allZhi, stemWx, branchHidegan)
 
-	// 月令主格候选（按子平月令取格口径）。候选不是成格 verdict。
-	// 月令地支藏干中透出天干者，以该天干与日主的十神关系命名格局。
-	// 本气透出优先，次看中气、余气。若均未透出，取月令本气暗格。
+	// 月令本气确定主格候选，其余藏干透出时作为配合依据。
 	gejuName, gejuBasis, _ := determineGeju(monthZhi, dayGan, dayWx, allGan, stemWx, branchHidegan, generatedBy)
-	// 伤官候选仅记录官星是否透干；伤尽与否保留给 profile。
+	visibleOfficials, hiddenOfficials := tenGodVisibility("正官", dayGan, dayWx, allGan, allZhi, stemWx, generatedBy, branchHidegan)
+	// 伤官候选和官星位置共用同一份正官事实，七杀仍按七杀记录。
 	if gejuName == "伤官格" {
-		gejuName, gejuBasis = refineShangGuan(gejuName, gejuBasis, dayGan, allGan, stemWx, generatedBy)
+		gejuName, gejuBasis = refineShangGuan(gejuBasis, len(visibleOfficials) > 0)
 	}
 	// 组合只报告候选位置；不得输出主次、成格、富贵、化杀或为忌。
 	gejuCombination := detectGejuCombination(dayGan, dayWx, strength, allGan, allZhi, stemWx, branchHidegan, generatedBy)
@@ -200,7 +196,6 @@ func (t *YongShenTool) Execute(_ context.Context, params map[string]any) (any, e
 	// 不下命格层次结论，由 LLM 在 interpret.md 命格层次约束清单下综合判断。
 	chongheResult := computeChonghe(allZhi)
 	shiShenPower := computeShiShenPower(dayGan, dayWx, allGan, allZhi, stemWx, generatedBy, branchHidegan)
-	officialVisibility := tenGodVisibility("正官", dayGan, dayWx, allGan, allZhi, stemWx, generatedBy, branchHidegan)
 	balanceStatus := "仅受力估计，待profile裁断"
 
 	return map[string]any{
@@ -215,7 +210,7 @@ func (t *YongShenTool) Execute(_ context.Context, params map[string]any) (any, e
 			"pressure_signals": []string{"食伤泄", "财耗", "官杀克"},
 		},
 		"balance_status":        balanceStatus,
-		"official_visibility":   officialVisibility,
+		"official_visibility":   map[string]any{"visible": visibleOfficials, "hidden": hiddenOfficials},
 		"month_score":           monthScore,
 		"root_count":            rootCount,
 		"same_element":          sameElementCount,
@@ -287,7 +282,7 @@ type basicUsage struct {
 	balance, tiaohou, conditional, yong, xi, ji []string
 }
 
-// deriveBasicUsage 依据强弱、五行生克和月令格局生成可复算的基础喜用忌。
+// deriveBasicUsage 依日主五行、扶抑强弱与生克关系生成基础喜用忌。
 // 这是展示与检索使用的基础候选，不替代逐日主调候或格局 profile 的细断。
 func deriveBasicUsage(dayWx, strength string, generatedBy map[string]string) basicUsage {
 	drain := map[string]string{"木": "火", "火": "土", "土": "金", "金": "水", "水": "木"}[dayWx]
@@ -368,7 +363,7 @@ func hiddenPressureWeight(index int) int {
 
 // tenGodVisibility 将十神的透干和藏支位置分开输出，避免“官未透”被误写成“无官星”。
 func tenGodVisibility(targetGod, dayGan, dayWx string, allGan, allZhi []string,
-	stemWx, generates map[string]string, branchHidegan map[string][]string) map[string]any {
+	stemWx, generates map[string]string, branchHidegan map[string][]string) ([]map[string]string, []map[string]string) {
 	visible := []map[string]string{}
 	hidden := []map[string]string{}
 	for _, info := range collectTenGods(dayGan, dayWx, allGan, allZhi, stemWx, generates, branchHidegan) {
@@ -386,5 +381,5 @@ func tenGodVisibility(targetGod, dayGan, dayWx string, allGan, allZhi []string,
 			"tier":   hiddenStemTierName(info.hiddenIdx),
 		})
 	}
-	return map[string]any{"visible": visible, "hidden": hidden}
+	return visible, hidden
 }

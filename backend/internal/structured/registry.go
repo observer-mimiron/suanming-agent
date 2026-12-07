@@ -88,13 +88,17 @@ func registerRawSchema(name string, raw []byte) error {
 	return nil
 }
 
-// PromptContract returns the exact registered Schema used later for validation.
+// PromptContract 将已注册的校验合同紧凑写入模型提示；校验与指纹继续使用原始 Schema。
 func PromptContract(name string) (string, error) {
 	raw, err := schema(name)
 	if err != nil {
 		return "", err
 	}
-	return "## 结构化输出合同\n你只能输出一个 JSON object，不得使用 Markdown fence 或额外文本。以下 Schema 是唯一字段合同；不得自行新增字段、事实值、来源、recovery、audit 或 renderer 字段。\nSchema 名称：" + name + "\nJSON Schema:\n" + string(raw), nil
+	var compact bytes.Buffer
+	if err := json.Compact(&compact, raw); err != nil {
+		return "", fmt.Errorf("compact schema %q: %w", name, err)
+	}
+	return "## 结构化输出合同\n你只能输出一个 JSON object，不得使用 Markdown fence 或额外文本。以下 Schema 是唯一字段合同；不得自行新增字段、事实值、来源、recovery、audit 或 renderer 字段。\nSchema 名称：" + name + "\nJSON Schema:\n" + compact.String(), nil
 }
 
 // Hash exposes the exact Schema fingerprint for regression tests.

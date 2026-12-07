@@ -2,7 +2,7 @@
 
 这个目录负责启动当前仓库的本地 Docker 应用栈：
 
-- `app`：Go 后端，并内嵌 `web/` 构建产物，对外提供主应用页面和 `/api/*`
+- `app`：Go 后端，并托管镜像内的 `web/dist/` 静态文件，对外提供主应用页面和 `/api/*`
 - `knowledge`：独立知识库服务
 
 Langfuse 没有并进默认栈，仍保持为可选观测增强，入口是 `deploy/langfuse/docker-compose.yml`。
@@ -24,7 +24,8 @@ Langfuse 没有并进默认栈，仍保持为可选观测增强，入口是 `dep
 
 ```bash
 cd deploy/app
-cp .env.example .env
+cp -n .env.example .env
+# 在 .env 填写 LLM_API_KEY
 docker compose up -d --build
 ```
 
@@ -65,7 +66,7 @@ docker compose down -v
 `deploy/app/.env.example` 里已经按服务分组放了最小变量集，重点是：
 
 - `LLM_API_KEY`：主应用后端调用模型必须配置
-- `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` / `CLERK_SECRET_KEY`：知识库 Clerk 认证
+- 本地知识库的只读检索可直接访问。写接口的服务调用使用下述令牌。
 - `DEEPSEEK_API_KEY`：知识库生成与部分处理能力
 - `KNOWLEDGE_SERVICE_TOKEN`：知识库写接口的服务令牌
 

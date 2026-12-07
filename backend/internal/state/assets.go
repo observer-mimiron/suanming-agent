@@ -299,12 +299,21 @@ func (s *SessionState) StoreChartForOwner(kind string, owner AssetRef, payload m
 			version = asset.Ref.Version + 1
 		}
 	}
+	subjectIDs := []string{subject.ID}
+	if owner.Kind == "case" {
+		for _, c := range s.Cases {
+			if c.ID == owner.ID {
+				subjectIDs = append([]string(nil), c.SubjectIDs...)
+				break
+			}
+		}
+	}
 	copyPayload := cloneMap(payload)
 	asset := DomainAsset{
 		Ref:           AssetRef{Kind: kind, ID: fmt.Sprintf("%s-%s-v%d", kind, owner.ID, version), Version: version},
 		OwnerKind:     owner.Kind,
 		OwnerID:       owner.ID,
-		SubjectIDs:    []string{subject.ID},
+		SubjectIDs:    subjectIDs,
 		InputRefs:     inputRefs,
 		MethodVersion: methodVersion,
 		CalendarRule:  stringValue(copyPayload["calendar_rule_version"]),
@@ -678,7 +687,8 @@ func (s *SessionState) syncLegacyActiveProjection() {
 	}
 	if profile, ok := s.activeProfile(); ok {
 		s.Profile = cloneMap(profile.BirthData)
-	} else if s.Profile == nil {
+	} else {
+		// 切到尚无资料的对象时，兼容投影也必须清空，避免后续提示带出上一个人的出生资料。
 		s.Profile = map[string]any{}
 	}
 	s.BaziResult = s.ActiveChart(AssetKindBaziChart)
@@ -722,6 +732,12 @@ func cloneAssetValue(value any) any {
 	switch item := value.(type) {
 	case map[string]any:
 		return cloneMap(item)
+	case []map[string]any:
+		out := make([]map[string]any, len(item))
+		for i, row := range item {
+			out[i] = cloneMap(row)
+		}
+		return out
 	case []any:
 		out := make([]any, len(item))
 		for i, entry := range item {

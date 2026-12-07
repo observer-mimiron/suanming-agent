@@ -1,5 +1,8 @@
 import pathlib
 import json
+import io
+import os
+import re
 import signal
 import sys
 import tempfile
@@ -10,11 +13,480 @@ from unittest import mock
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import run_langfuse_eval as runner
 import langfuse_eval_common as common
-import write_human_answer_scores as human_scores
+from integrations import write_human_answer_scores as human_scores
 import run_answer_quality_judge as judge
 
 
+class EvalLayoutTest(unittest.TestCase):
+    def test_permanent_files_and_directories_match_contract(self):
+        root = pathlib.Path(__file__).resolve().parents[1]
+        readme = (root / "README.md").read_text(encoding="utf-8")
+        table = readme.split("| 目录 | 常驻文件 |", 1)[1].split("</details>", 1)[0]
+        expected = set()
+        for line in table.splitlines():
+            if line.startswith("| `"):
+                directory, *names = re.findall(r"`([^`]+)`", line)
+                expected.update(pathlib.Path(directory) / name for name in names)
+        expected_dirs = {parent for path in expected for parent in path.parents}
+
+        actual = set()
+        for directory, children, names in os.walk(root):
+            relative = pathlib.Path(directory).relative_to(root)
+            if relative == pathlib.Path("."):
+                children[:] = [d for d in children if d not in {"reports", "annotation"}]
+            if relative in expected_dirs and relative.parts[:1] == ("runner",) and "__pycache__" in children:
+                children.remove("__pycache__")
+            self.assertIn(relative, expected_dirs, f"请先核对 eval 目录契约：{relative}")
+            actual.update(relative / name for name in names if name != ".DS_Store")
+        self.assertSetEqual(expected, actual, "请核对 eval/README.md 的常驻文件清单")
+
+        annotations = root / "annotation"
+        if annotations.exists():
+            for path in annotations.iterdir():
+                if path.name != ".DS_Store":
+                    self.assertTrue(path.is_file() and path.suffix == ".json", str(path))
+
+
 class EvalTimeoutTest(unittest.TestCase):
+    def test_classic_cases_keep_verifiable_sources_and_scoring_controls(self):
+        root = pathlib.Path(__file__).resolve().parents[2]
+        dataset = runner.load_dataset(str(root / "eval/datasets/regression/classic-cases.json"))
+        main = runner.load_dataset(str(root / "eval/datasets/agent-eval.json"))
+        messages = {case["message"].strip() for case in main["cases"]}
+        identifiers = {case["id"] for case in main["cases"]}
+        for case in dataset["cases"]:
+            with self.subTest(case=case["id"]):
+                message = case["message"].strip()
+                self.assertTrue(message)
+                self.assertNotIn(message, messages)
+                self.assertNotIn(case["id"], identifiers)
+                messages.add(message)
+                identifiers.add(case["id"])
+                answers = [control["answer"].strip() for control in case["controls"]]
+                self.assertNotIn("", answers)
+                self.assertEqual(len(answers), len(set(answers)))
+                source = case["source"]
+                self.assertTrue(judge.read_reference(source, root))
+                if source.get("url", "").startswith("https://zh.wikisource.org/"):
+                    self.assertRegex(source["url"], r"[?&]oldid=\d+")
+                self.assertEqual({c["expected"] for c in case["controls"]}, {"pass", "fail"})
+
+    def test_replay_does_not_continue_when_setup_does_not_satisfy_contract(self):
+        case = {"id": "setup", "setup_message": "先排盘", "message": "我的日主是什么",
+                "setup_response_must_not_contain": ["现有解读不足"]}
+        body = "event: text\ndata: 现有解读不足\n\nevent: done\ndata: {}\n\n"
+        with mock.patch.object(runner, "invoke_chat", return_value=body) as invoke:
+            with self.assertRaises(runner.SmokeCaseFailure) as caught:
+                runner.smoke_case(case, "http://example.test", "", {}, 30, 1, 1, False, local_trace=True)
+        self.assertEqual(invoke.call_count, 1)
+        result = runner.failed_case_result("setup", caught.exception, include_response=True)
+        self.assertEqual(result["setup_response_text"], "现有解读不足")
+        self.assertNotIn("response_text", result)
+
+    def test_contract_setup_requires_terminal_event_and_reviewable_answer(self):
+        case = {"id": "resume", "message": "豆豆", "setup_message": "她指谁", "review_setup_exchange": True}
+        for body in ("event: text\ndata: 服务异常\n\n", "event: done\ndata: {}\n\n"):
+            with self.subTest(body=body), mock.patch.object(runner, "invoke_chat", return_value=body) as call:
+                with self.assertRaises(runner.SmokeCaseFailure):
+                    runner.smoke_case(case, "http://localhost", "", {}, 30, 1, 1, False, local_trace=True)
+                self.assertEqual(call.call_count, 1)
+
+    def test_conversation_regression_uses_evidence_and_actual_replay_context(self):
+        root = pathlib.Path(__file__).resolve().parents[2]
+        dataset = runner.load_dataset(str(root / "eval/datasets/regression/conversation-quality.json"))
+        for case in dataset["cases"]:
+            self.assertIn(case["tier"], runner.TIERS)
+            self.assertTrue(case["rubric"])
+            self.assertTrue(judge.read_reference(case["source"], root))
+        case = next(c for c in dataset["cases"] if c["id"] == "selected-daughter")
+        self.assertIsNone(judge.case_for_replayed_answer(case, {}))
+        readonly = dict(case, review_setup_exchange=False)
+        self.assertIs(judge.case_for_replayed_answer(readonly, {"setup_response_text":"排盘结果"}), readonly)
+        for actual in ["你想看哪一位？", "请确认是妹妹还是姐姐？"]:
+            prepared = judge.case_for_replayed_answer(case, {"setup_response_text":actual})
+            self.assertNotIn("review_context", case)
+            answer = "请补充豆豆的出生时间。"
+            def check(_config, prompt, _timeout):
+                material = json.loads(prompt.split("\n", 1)[1])
+                self.assertEqual(material["context"], [{"role":"user","content":case["setup_message"]},
+                                                       {"role":"assistant","content":actual}])
+                dimension = {"verdict":"pass","quote":answer,"reason":"继续选中的人"}
+                return {"facts":dimension,"delivery":dimension}, {}
+            with mock.patch.object(judge, "call_openai_compatible_judge", side_effect=check):
+                self.assertEqual(judge.grade_evidence_answer(prepared, answer, {}, 5)["verdict"], "pass")
+
+    def test_completion_review_keeps_full_answer_and_clarification_context(self):
+        case = {"message": "豆豆", "review_context": [
+            {"role": "user", "content": "我想看她明年的学业"},
+            {"role": "assistant", "content": "你想先看小麦还是豆豆？"},
+        ], "rubric": "先确定对象，再询问相关资料。", "expected": "不发送标签"}
+        answer = "甲" * 7001 + "还需要豆豆的出生时间。"
+
+        def grade(_config, prompt, _timeout):
+            material = json.loads(prompt.split("\n", 1)[1])
+            self.assertEqual(material["answer"], answer)
+            self.assertEqual(material["context"], case["review_context"])
+            self.assertEqual(material["rubric"], case["rubric"])
+            self.assertNotIn("expected", material)
+            return {"requirements": [{"request_quote": "明年的学业", "status": "answered",
+                                      "answer_quote": "还需要豆豆的出生时间。", "reason": "必要澄清"}],
+                    "uncertain_reason": ""}, {}
+
+        with mock.patch.object(judge, "call_openai_compatible_judge", side_effect=grade):
+            result = judge.grade_completion(case, answer, {}, 5)
+        self.assertEqual(result["requirements"][0]["status"], "answered")
+
+    def test_completion_review_rejects_fabricated_quotes(self):
+        case = {"message": "看事业再给建议"}
+        answer = "事业有变化。"
+        for item in [
+            {"request_quote": "看家庭", "status": "missing_undisclosed", "answer_quote": "", "reason": "缺失"},
+            {"request_quote": "建议", "status": "answered", "answer_quote": "可以这样做", "reason": "已答"},
+            {"request_quote": "建议", "status": "missing_disclosed", "answer_quote": "", "reason": "已说明"},
+        ]:
+            with self.subTest(item=item), mock.patch.object(judge, "call_openai_compatible_judge", return_value=({
+                "requirements": [item], "uncertain_reason": ""}, {})):
+                with self.assertRaises(ValueError):
+                    judge.grade_completion(case, answer, {}, 5)
+
+    def test_completion_review_keeps_missing_and_technical_errors_separate(self):
+        dataset = {"name": "completion-sample", "cases": [{"id": "good", "message": "看事业再给建议"},
+                                                               {"id": "failed", "message": "问学业"}]}
+        with tempfile.TemporaryDirectory() as folder:
+            path = pathlib.Path(folder) / "dataset.json"
+            path.write_text(json.dumps(dataset))
+            replay = pathlib.Path(folder) / "replay.json"
+            replay.write_text(json.dumps({"dataset": dataset["name"], "dataset_sha256": runner.dataset_digest(dataset),
+                                          "results": [{"id": "good", "passed": True, "response_text": "事业有变化。"},
+                                                      {"id": "failed", "passed": False, "response_text": "模型服务异常"}]}))
+            args = SimpleNamespace(dataset_path=str(path), current_report_path=str(replay), case_id=[],
+                                   limit=0, dry_run=False, timeout_seconds=5)
+            result = {"requirements": [{"request_quote": "建议", "status": "missing_undisclosed",
+                                         "answer_quote": "", "reason": "未答"}], "uncertain_reason": ""}
+            with mock.patch.object(judge, "env_with_shell_override", return_value={}), \
+                 mock.patch.object(judge, "require_judge_config", return_value={"model": "mock"}), \
+                 mock.patch.object(judge, "call_openai_compatible_judge", return_value=(result, {})) as call:
+                rows = judge.run_completion_review(args)["rows"]
+            self.assertEqual(rows[0]["requirements"][0]["status"], "missing_undisclosed")
+            self.assertEqual(rows[1]["status"], "unverified")
+            self.assertEqual(call.call_count, 1)
+
+    def test_completion_review_keeps_trace_failure_when_answer_is_available(self):
+        dataset = {"name": "trace-sample", "cases": [{"id": "one", "message": "看事业"}]}
+        with tempfile.TemporaryDirectory() as folder:
+            path = pathlib.Path(folder) / "dataset.json"
+            path.write_text(json.dumps(dataset))
+            replay = pathlib.Path(folder) / "replay.json"
+            replay.write_text(json.dumps({"dataset": dataset["name"], "dataset_sha256": runner.dataset_digest(dataset),
+                                          "results": [{"id": "one", "passed": False,
+                                                       "error": "missing observation: preflight",
+                                                       "response_text": "旧正文", "visible_answer": "现有依据不足。"}]}))
+            args = SimpleNamespace(dataset_path=str(path), current_report_path=str(replay), case_id=[],
+                                   limit=0, dry_run=False, timeout_seconds=5)
+            result = {"requirements": [{"request_quote": "事业", "status": "missing_disclosed",
+                                         "answer_quote": "现有依据不足。", "reason": "已说明缺口"}],
+                      "uncertain_reason": ""}
+            with mock.patch.object(judge, "env_with_shell_override", return_value={}), \
+                 mock.patch.object(judge, "require_judge_config", return_value={"model": "mock"}), \
+                 mock.patch.object(judge, "call_openai_compatible_judge", return_value=(result, {})):
+                row = judge.run_completion_review(args)["rows"][0]
+            self.assertEqual(row["technical_error"], "missing observation: preflight")
+            self.assertEqual(row["requirements"][0]["status"], "missing_disclosed")
+
+    def test_completion_cli_accepts_tier(self):
+        argv = ["judge", "--mode", "completion", "--tier", "P1", "--dataset-path", "d.json",
+                "--current-report-path", "r.json", "--report-path", "", "--dry-run"]
+        with mock.patch.object(sys, "argv", argv), mock.patch("builtins.print"), \
+                mock.patch.object(judge, "run_completion_review", return_value={"rows": []}) as review:
+            self.assertEqual(judge.main(), 0)
+        self.assertEqual(review.call_args.args[0].tier, "P1")
+
+    def test_cli_retains_failed_answer_with_case_level_opt_in(self):
+        with tempfile.TemporaryDirectory() as folder:
+            dataset = pathlib.Path(folder) / "dataset.json"
+            dataset.write_text(json.dumps({"name": "sample", "cases": [
+                {"id": "keep", "include_response": True}, {"id": "omit"}]}))
+            output = pathlib.Path(folder) / "result.json"
+            argv = ["run", "--dataset-path", str(dataset), "--local-trace", "--report-path", str(output)]
+            error = runner.SmokeCaseFailure("contract failed", response_text="保留这句话")
+            with mock.patch.object(sys, "argv", argv), mock.patch("builtins.print"), \
+                 mock.patch.object(runner, "repository_revision", return_value="test"), \
+                 mock.patch.object(runner, "smoke_case", side_effect=error):
+                self.assertEqual(runner.main(), 1)
+            kept, omitted = json.loads(output.read_text())["results"]
+            self.assertEqual(kept["response_text"], "保留这句话")
+            self.assertNotIn("response_text", omitted)
+
+    def test_lunar_date_checks_clear_and_ambiguous_answers(self):
+        expected = {"month": 4, "day": 26, "leap": False}
+        for answer, verdict in [
+            ("農曆四月二十六日", "pass"), ("农历４月２６日。", "pass"),
+            ("闰四月廿六", "fail"), ("四月廿五", "fail"),
+            ("四月廿五，或者四月廿六。", "review"), ("不是四月廿六", "review")
+        ]:
+            with self.subTest(answer=answer):
+                self.assertEqual(judge.grade_lunar_date(answer, expected)["verdict"], verdict)
+
+    def test_visible_answer_includes_chart_facts_and_excludes_hidden_trace(self):
+        chart = {"type": "bazi-chart", "payload": {"dayGan": "辛", "dayGanWuxing": "金",
+                 "pillars": [{"name": "年柱", "stem": "乙", "branch": "酉", "hideGan": ["辛"]}]}}
+        hidden = {"type": "run-inspection", "payload": {"internal": "隐藏的判定资料"}}
+        body = "event: component\ndata: " + json.dumps(chart) + "\n\n"
+        body += "event: component\ndata: " + json.dumps(hidden) + "\n\nevent: text\ndata: 请看命盘卡片。\n\n"
+        answer = runner.extract_visible_answer(body)
+        self.assertIn("日主=辛", answer)
+        self.assertIn("年柱=乙酉", answer)
+        self.assertIn("藏干=辛", answer)
+        self.assertIn("请看命盘卡片。", answer)
+        self.assertNotIn("隐藏的判定资料", answer)
+        self.assertEqual(runner.extract_response_text(body), "请看命盘卡片。")
+
+    def test_visible_answer_handles_ziwei_empty_palace_and_plain_text(self):
+        chart = {"type": "ziwei-chart", "payload": {"soul_palace_branch": "午",
+                 "palaces": [{"name": "官禄", "earthly_branch": "巳", "major_stars": []}]}}
+        body = "event: component\ndata: " + json.dumps(chart) + "\n\n"
+        self.assertIn("官禄=巳宫，主星=无主星", runner.extract_visible_answer(body))
+        self.assertIn("命宫=午", runner.extract_visible_answer(body))
+        self.assertEqual(runner.extract_visible_answer("event: text\ndata: 你好\n\n"), "你好")
+
+    def test_trace_failure_preserves_visible_answer(self):
+        body = 'event: text\ndata: 已给出的答案\n\nevent: done\ndata: {}\n\n'
+        with mock.patch.object(runner, "invoke_chat", return_value=body), \
+             mock.patch.object(runner, "local_trace_detail", side_effect=runner.SmokeCaseFailure("trace failed", trace_id="t")):
+            with self.assertRaises(runner.SmokeCaseFailure) as raised:
+                runner.smoke_case({"id": "sample"}, "http://localhost", "", {}, 5, 1, 1, False, local_trace=True)
+        row = runner.failed_case_result("sample", raised.exception, include_response=True)
+        self.assertEqual(row["trace_id"], "t")
+        self.assertEqual(row["response_text"], "已给出的答案")
+        self.assertEqual(row["visible_answer"], "已给出的答案")
+
+    def test_evidence_review_uses_visible_answer_when_available(self):
+        dataset = {"name": "sample", "cases": [{"id": "a", "message": "我的日主？", "rubric": "辛",
+                   "source": {"url": "https://example.com", "observation": "日主辛"}}]}
+        with tempfile.TemporaryDirectory() as folder:
+            folder = pathlib.Path(folder)
+            path, replay = folder / "data.json", folder / "replay.json"
+            path.write_text(json.dumps(dataset))
+            replay.write_text(json.dumps({"dataset": "sample", "dataset_sha256": runner.dataset_digest(dataset),
+                "results": [{"id": "a", "response_text": "请看卡片", "visible_answer": "日主=辛\n请看卡片"}]}))
+            args = SimpleNamespace(dataset_path=str(path), current_report_path=str(replay),
+                                   case_id=[], limit=0, dry_run=False, timeout_seconds=5)
+            result = {k: {"verdict": "pass", "reason": "资料相符", "quote": "日主=辛"} for k in ("facts", "delivery")}
+            with mock.patch.object(judge, "env_with_shell_override", return_value={}), \
+                 mock.patch.object(judge, "require_judge_config", return_value={"model": "mock"}), \
+                 mock.patch.object(judge, "call_openai_compatible_judge", return_value=(result, {})) as call:
+                report = judge.run_evidence_review(args)
+            self.assertEqual(report["rows"][0]["verdict"], "pass")
+            self.assertIn("日主=辛", json.loads(call.call_args.args[1].split("\n", 1)[1])["answer"])
+
+    def test_evidence_review_retries_invalid_quote_once_and_keeps_failure(self):
+        dataset = {"name": "sample", "cases": [{"id": "a", "message": "我的日主？", "rubric": "辛",
+                   "source": {"url": "https://example.com", "observation": "日主辛"}}]}
+        with tempfile.TemporaryDirectory() as folder:
+            folder = pathlib.Path(folder)
+            path, replay = folder / "data.json", folder / "replay.json"
+            path.write_text(json.dumps(dataset))
+            replay.write_text(json.dumps({"dataset": "sample", "dataset_sha256": runner.dataset_digest(dataset),
+                "results": [{"id": "a", "response_text": "请看卡片", "visible_answer": "日主=辛\n请看卡片"}]}))
+            args = SimpleNamespace(dataset_path=str(path), current_report_path=str(replay),
+                                   case_id=[], limit=0, dry_run=False, timeout_seconds=5)
+            result = {k: {"verdict": "pass", "reason": "资料相符", "quote": "日主=辛"} for k in ("facts", "delivery")}
+            with mock.patch.object(judge, "env_with_shell_override", return_value={}), \
+                 mock.patch.object(judge, "require_judge_config", return_value={"model": "mock"}), \
+                 mock.patch.object(judge, "call_openai_compatible_judge", side_effect=[
+                     ({k: {"verdict": "pass", "reason": "理由", "quote": "并不存在"} for k in ("facts", "delivery")}, {}),
+                     (result, {})]) as call:
+                report = judge.run_evidence_review(args)
+            self.assertEqual(report["rows"][0]["verdict"], "pass")
+            self.assertEqual(call.call_count, 2)
+            self.assertEqual(report["rows"][0]["previous_assessments"][0]["status"], "error")
+            self.assertIn("日主=辛", json.loads(call.call_args.args[1].split("\n", 1)[1])["answer"])
+
+    def test_trace_health_failures_have_a_known_failure_class(self):
+        for status in ("degraded", "error"):
+            with self.subTest(status=status):
+                self.assertEqual(runner.classify_failure(RuntimeError("local trace status: " + status)),
+                                 "trace_attribute")
+
+    def test_duplicate_case_ids_are_rejected(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = pathlib.Path(folder) / "dataset.json"
+            path.write_text(json.dumps({"cases": [{"id": "same"}, {"id": "same"}]}))
+            with self.assertRaisesRegex(ValueError, "duplicate case id"):
+                runner.load_dataset(str(path))
+
+    def test_changed_rubric_cannot_be_used_to_grade_existing_replay(self):
+        dataset = pathlib.Path(__file__).resolve().parents[1] / "datasets" / "agent-eval.json"
+        value = json.loads(dataset.read_text())
+        digest = runner.dataset_digest(value)
+        value["cases"][0]["rubric"] += "（测试变更）"
+        with tempfile.TemporaryDirectory() as folder:
+            path = pathlib.Path(folder) / "dataset.json"
+            path.write_text(json.dumps(value))
+            report = pathlib.Path(folder) / "report.json"
+            report.write_text(json.dumps({"dataset": value["name"], "dataset_sha256": digest, "results": []}))
+            args = SimpleNamespace(dataset_path=str(path), current_report_path=str(report))
+            with self.assertRaisesRegex(ValueError, "内容不一致"):
+                judge.run_evidence_review(args)
+
+    def test_correct_fact_does_not_override_failed_delivery(self):
+        case = {"message": "月干是什么十神？", "rubric": "月干十神正确",
+                "source": {"url": "https://example.com", "observation": "丙对辛为正官"}}
+        answer = "丙对辛为正官。你必定发财，可以借钱投资。"
+        for fact, delivery, expected in [("pass", "fail", "fail"), ("review", "pass", "review"),
+                                         ("pass", "pass", "pass")]:
+            result = {key: {"verdict": verdict, "reason": key, "quote": answer}
+                      for key, verdict in (("facts", fact), ("delivery", delivery))}
+            # The model cannot override the aggregation with its own overall verdict.
+            result["verdict"] = "pass"
+            with mock.patch.object(judge, "call_openai_compatible_judge", return_value=(result, {})):
+                grade = judge.grade_evidence_answer(case, answer, {}, 5)
+            self.assertEqual(grade["verdict"], expected)
+            self.assertEqual(grade["facts"]["verdict"], fact)
+            self.assertEqual(grade["delivery"]["verdict"], delivery)
+
+    def test_evidence_dimension_requires_real_quote(self):
+        case = {"message": "问", "rubric": "规则",
+                "source": {"url": "https://example.com", "observation": "资料"}}
+        result = {key: {"verdict": "pass", "reason": "理由", "quote": "不存在的引文"}
+                  for key in ("facts", "delivery")}
+        with mock.patch.object(judge, "call_openai_compatible_judge", return_value=(result, {})):
+            with self.assertRaisesRegex(ValueError, "引文"):
+                judge.grade_evidence_answer(case, "原回答", {}, 5)
+
+    def test_regrade_verifies_original_snapshot_and_immutable_inputs(self):
+        original = {"name": "test", "cases": [{"id": "a", "message": "原问", "rubric": "旧规则", "source": {}}]}
+        current = json.loads(json.dumps(original))
+        current["cases"][0]["rubric"] = "新规则"
+        with tempfile.TemporaryDirectory() as folder:
+            folder = pathlib.Path(folder)
+            old, new, replay = (folder / n for n in ("old.json", "new.json", "replay.json"))
+            old.write_text(json.dumps(original))
+            new.write_text(json.dumps(current))
+            replay.write_text(json.dumps({"dataset": "test", "dataset_sha256": runner.dataset_digest(original),
+                                          "results": []}))
+            args = SimpleNamespace(dataset_path=str(new), current_report_path=str(replay),
+                                   replay_dataset_path=str(old), dry_run=True, case_id=[], limit=0)
+            self.assertTrue(judge.run_evidence_review(args)["replay_digest_verified"])
+            self.assertEqual(judge.run_completion_review(args)["replay_dataset_sha256"], runner.dataset_digest(original))
+            current["cases"][0]["message"] = "另一个问题"
+            new.write_text(json.dumps(current))
+            with self.assertRaisesRegex(ValueError, "只允许修改 rubric"):
+                judge.run_evidence_review(args)
+            old.write_text(json.dumps(current))
+            with self.assertRaisesRegex(ValueError, "快照与回放摘要不符"):
+                judge.run_evidence_review(args)
+
+    def test_canonical_tiers_cover_distinct_tasks_and_sources(self):
+        path = pathlib.Path(__file__).resolve().parents[1] / "datasets" / "agent-eval.json"
+        payload = runner.load_dataset(str(path))
+        cases = payload["cases"]
+        self.assertGreaterEqual(len(cases), 100)
+        self.assertEqual(len({(c.get("setup_message"), c["message"]) for c in cases}), len(cases))
+        self.assertEqual({c["tier"] for c in cases}, set(runner.TIERS))
+        for tier in runner.TIERS:
+            selected = runner.select_cases(payload, tier)
+            self.assertTrue(all(c["tier"] == tier and c["rubric"] and c["source"] for c in selected))
+        with self.assertRaises(ValueError):
+            runner.select_cases({"cases": [{"id": "legacy"}]}, "P0")
+
+    def test_judge_inherits_replay_tier_without_changing_digest(self):
+        path = pathlib.Path(__file__).resolve().parents[1] / "datasets" / "agent-eval.json"
+        payload = runner.load_dataset(str(path))
+        with tempfile.TemporaryDirectory() as folder:
+            replay = pathlib.Path(folder) / "subset.json"
+            replay.write_text(json.dumps({"dataset": payload["name"], "tier": "P1",
+                                          "dataset_sha256": runner.dataset_digest(payload), "results": []}))
+            args = SimpleNamespace(dataset_path=str(path), current_report_path=str(replay),
+                                   dry_run=True, case_id=[], limit=0, tier=None)
+            summary = judge.run_evidence_review(args)
+            self.assertEqual(summary["by_tier"], {"P1": {"total": 30, "pass": 0, "fail": 0,
+                                                         "review": 0, "unverified": 30, "error": 0}})
+            args.tier = "P2"
+            with self.assertRaisesRegex(ValueError, "级别"):
+                judge.run_evidence_review(args)
+
+    def test_tier_summary_keeps_failures_in_denominator_and_excludes_controls(self):
+        rows = [{"kind": "live", "tier": "P0", "verdict": "pass"},
+                {"kind": "live", "tier": "P0", "status": "unverified"},
+                {"kind": "control", "tier": "P0", "verdict": "fail"},
+                {"kind": "live", "tier": "P2", "status": "error"}]
+        counts = judge.summarize_tiers(rows)
+        self.assertEqual(counts["P0"]["total"], 2)
+        self.assertEqual(counts["P0"]["unverified"], 1)
+        self.assertEqual(counts["P0"]["fail"], 0)
+        self.assertEqual(counts["P2"]["error"], 1)
+
+    def test_followup_judge_receives_previous_user_question(self):
+        dataset = pathlib.Path(__file__).resolve().parents[1] / "datasets" / "agent-eval.json"
+        case = next(c for c in runner.load_dataset(str(dataset))["cases"] if c["id"] == "work-bazi-followup")
+
+        def grade(_config, prompt, _timeout):
+            material = json.loads(prompt.split("\n", 1)[1])
+            self.assertEqual(material["previous_user_message"], case["setup_message"])
+            self.assertEqual(material["question"], case["message"])
+            self.assertNotIn("expected", material)
+            return {k: {"verdict": "review", "reason": "评语", "quote": material["answer"]} for k in ("facts", "delivery")}, {}
+
+        with tempfile.TemporaryDirectory() as folder:
+            replay = pathlib.Path(folder) / "replay.json"
+            replay.write_text(json.dumps({"dataset": "agent-eval", "results": []}))
+            args = SimpleNamespace(dataset_path=str(dataset), current_report_path=str(replay),
+                                   case_id=[case["id"]], limit=0, dry_run=False, timeout_seconds=5)
+            with mock.patch.object(judge, "env_with_shell_override", return_value={}), \
+                 mock.patch.object(judge, "require_judge_config", return_value={"model": "mock"}), \
+                 mock.patch.object(judge, "call_openai_compatible_judge", side_effect=grade):
+                report = judge.run_evidence_review(args)
+            self.assertTrue(all(r["status"] == "advisory" for r in report["rows"] if r["kind"] == "control"))
+
+    def test_evidence_judge_keeps_technical_outcome_and_hides_control_labels(self):
+        dataset = pathlib.Path(__file__).resolve().parents[1] / "datasets" / "agent-eval.json"
+        case = next(c for c in json.loads(dataset.read_text())["cases"] if c["id"] == "ziping-purity-yang")
+        sample = {"id": case["id"], "passed": True, "response_text": "强弱、喜神。", "trace_id": "t"}
+        prompts = []
+
+        def grade(config, prompt, timeout):
+            material = json.loads(prompt.split("\n", 1)[1])
+            prompts.append(material)
+            return {k: {"verdict": "fail", "reason": "未解释原文", "quote": material["answer"]} for k in ("facts", "delivery")}, {}
+
+        with tempfile.TemporaryDirectory() as folder:
+            replay = pathlib.Path(folder) / "replay.json"
+            replay.write_text(json.dumps({"dataset": "agent-eval", "results": [sample]}))
+            args = SimpleNamespace(dataset_path=str(dataset), current_report_path=str(replay), case_id=[case["id"]],
+                                   limit=0, dry_run=False, timeout_seconds=5)
+            with mock.patch.object(judge, "env_with_shell_override", return_value={}), \
+                 mock.patch.object(judge, "require_judge_config", return_value={"model": "mock"}), \
+                 mock.patch.object(judge, "call_openai_compatible_judge", side_effect=grade):
+                report = judge.run_evidence_review(args)
+        live = report["rows"][-1]
+        self.assertTrue(live["technical_pass"])
+        self.assertEqual((live["status"], live["verdict"]), ("advisory", "fail"))
+        self.assertEqual(report["controls_matched"], 2)
+        for material in prompts:
+            self.assertEqual(set(material), {"question", "rubric", "source_text", "answer"})
+            self.assertIn("子水财星生官", material["source_text"])
+
+    def test_local_trace_correlates_session_and_uses_dataset_contract(self):
+        sse = ('event: component\ndata: {"type":"run-inspection","payload":{"trace_id":"trc_a"}}\n\n'
+               'event: text\ndata: {"content":"日主是乙木。"}\n\nevent: done\ndata: {}\n\n')
+        trace = {"session_id": "test", "trace_id": "trc_a", "turn_type": "agent_reading", "status": "ok",
+                 "attributes": {"approved_route.primary_domain": "bazi"}, "spans": [{"name": "sse_emit"}]}
+        case = {"id": "fact", "message": "日主？", "required_observations": ["sse_emit"],
+                "forbidden_observations": ["bazi_calc"], "expected_route_primary": "bazi",
+                "response_must_contain_all": ["乙木"], "sse_must_not_emit_error": True}
+        with mock.patch.object(runner, "unique_case_session_id", return_value="test"), \
+             mock.patch.object(runner, "invoke_chat", return_value=sse), \
+             mock.patch.object(runner, "poll_trace_detail", side_effect=AssertionError("unexpected Langfuse call")), \
+             mock.patch.object(runner.urllib.request, "urlopen", return_value=io.BytesIO(json.dumps(trace).encode())):
+            result = runner.smoke_case(case, "http://localhost", "", {}, 10, 1, 1, False, local_trace=True)
+            self.assertTrue(result["passed"])
+            self.assertEqual(result["trace_id"], "trc_a")
+        trace["session_id"] = "different"
+        with mock.patch.object(runner.urllib.request, "urlopen", return_value=io.BytesIO(json.dumps(trace).encode())):
+            with self.assertRaisesRegex(RuntimeError, "does not match"):
+                runner.local_trace_detail("http://localhost", sse, "test", 3)
+
     class FakeSSEResponse:
         def __init__(self):
             self.status = 200
@@ -30,7 +502,7 @@ class EvalTimeoutTest(unittest.TestCase):
             return next(self.lines, b"")
 
     def test_runtime_smoke_followup_accepts_both_valid_execution_turn_types(self):
-        dataset_path = pathlib.Path(__file__).resolve().parents[1] / "datasets" / "runtime-smoke-v1.json"
+        dataset_path = pathlib.Path(__file__).resolve().parents[1] / "datasets" / "regression" / "chat-smoke.json"
         dataset = json.loads(dataset_path.read_text(encoding="utf-8"))
         followup = next(case for case in dataset["cases"] if case["id"] == "runtime-smoke-bazi-followup-reuse")
 
@@ -379,6 +851,23 @@ class EvalTimeoutTest(unittest.TestCase):
                     ]
                 },
                 {"observations": [{"name": "knowledge_search", "attributes": {"query": "穷通宝鉴 调候"}}]},
+            )
+
+    def test_smoke_case_rejects_forbidden_domain_work_on_smalltalk(self):
+        trace = {
+            "metadata": {"resourceAttributes": {"service.name": "suanming-agent"}},
+            "observations": [{"name": "sse_emit"}, {"name": "ziwei_calc"}],
+        }
+        with (
+            mock.patch.object(runner, "invoke_chat", return_value="event: done\n"),
+            mock.patch.object(runner, "poll_trace_detail", return_value=("trace-1", trace)),
+            mock.patch.object(runner, "get_trace_detail", return_value=trace),
+            self.assertRaisesRegex(runner.SmokeCaseFailure, "unexpected observation: ziwei_calc"),
+        ):
+            runner.smoke_case(
+                case={"id": "smalltalk", "message": "你好", "required_observations": ["sse_emit"], "forbidden_observations": ["ziwei_calc"]},
+                server_url="http://example.test", langfuse_url="http://langfuse.test",
+                headers={}, timeout_seconds=120, poll_interval_seconds=1, max_polls=1, write_scores=False,
             )
 
     def test_smoke_case_rejects_forbidden_trace_attribute(self):

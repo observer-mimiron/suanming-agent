@@ -10,16 +10,18 @@ import (
 	"strings"
 
 	"github.com/observer-mimiron/suanming-agent/internal/specialists"
+	baziapplication "github.com/observer-mimiron/suanming-agent/internal/specialists/bazi/application"
 	bazidomain "github.com/observer-mimiron/suanming-agent/internal/specialists/bazi/domain"
 )
 
-// runLifetimeDayunSynthesis calls the dedicated all-period model contract.
+// runLifetimeDayunSynthesis 向全程大运模型传递已核实的本命结论及当轮去重后的古籍依据。
 func (e *Executor) runLifetimeDayunSynthesis(ctx context.Context, view *specialists.SessionView, chart baziCharterState, question string) (baziLifetimeDayunSynthesis, error) {
+	natal, evidence := baziapplication.BuildNatalAssessmentAndEvidence(chart)
 	payload := map[string]any{
 		"input":            map[string]any{"dynamic_facts": buildDynamicFactsView(chart.Input), "fact_capsule": buildBaziFactCapsulePromptView(chart, true)},
-		"natal_assessment": chart.StaticSynthesis,
+		"natal_assessment": natal,
 		"runtime_catalog":  baziLifetimeRuntimeCatalogView(chart),
-		"evidence_bundle":  buildEvidenceBundleView(chart.EvidenceBundle, true),
+		"evidence_bundle":  evidence,
 		"evidence_quality": chart.EvidenceQuality,
 	}
 	out, err := runBaziInnerAgentJSON[baziLifetimeDayunSynthesis](ctx, e.builder, baziLifetimeDayunSynthesisConfig(), view, buildBaziCharterPrompt("全程大运综合", question, payload))

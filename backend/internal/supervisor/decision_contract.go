@@ -17,6 +17,7 @@ package supervisor
 
 import (
 	"fmt"
+	"github.com/observer-mimiron/suanming-agent/internal/contracts"
 	"strings"
 )
 
@@ -43,6 +44,7 @@ type decisionSlotsOutput struct {
 
 // decisionPolicyHintsOutput 是工具参数中的 policy_hints 子对象，对应 schemas.PolicyHints。
 type decisionPolicyHintsOutput struct {
+	BaziTopicOnly          bool   `json:"bazi_topic_only,omitempty"`
 	NeedsKnowledge         bool   `json:"needs_knowledge,omitempty"`
 	NeedsQimen             bool   `json:"needs_qimen,omitempty"`
 	QimenMode              string `json:"qimen_mode,omitempty"`
@@ -54,6 +56,8 @@ type decisionPolicyHintsOutput struct {
 // decisionOutput 是工具参数的顶层结构，与 SupervisorDecision 的 JSON schema 保持一致。
 // 用于 Eino InferTool 的类型推断——InferTool 通过反射此结构体生成工具的 input_schema。
 type decisionOutput struct {
+	PendingAction         string                    `json:"pending_action,omitempty"`
+	AnswerParts           []contracts.AnswerPart    `json:"answer_parts,omitempty"`
 	ConversationIntent    string                    `json:"conversation_intent,omitempty"`
 	PrimaryDomain         string                    `json:"primary_domain,omitempty"`
 	SecondaryDomains      []string                  `json:"secondary_domains,omitempty"`

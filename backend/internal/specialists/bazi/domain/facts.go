@@ -196,7 +196,7 @@ func TiaohouDisplay(capsule FactCapsule) string {
 	return strings.Join(parts, "；")
 }
 
-// capsulePillarFacts 从四柱载荷提取通根层级、同类透干和火出现事实。
+// capsulePillarFacts 从四柱提取通根层级、同类透干和火出现事实。同类透干按年、月、时逐柱保留。
 func capsulePillarFacts(raw any, dayMaster string) ([]RootPosition, []string, bool, bool) {
 	dayElement := stemElements[dayMaster]
 	roots := []RootPosition{}
@@ -208,7 +208,7 @@ func capsulePillarFacts(raw any, dayMaster string) ([]RootPosition, []string, bo
 		if stemElements[stem] == "火" {
 			firePresent, fireVisible = true, true
 		}
-		if stem != "" && stem != dayMaster && dayElement != "" && stemElements[stem] == dayElement {
+		if index != 2 && dayElement != "" && stemElements[stem] == dayElement {
 			sameStems = append(sameStems, stem)
 		}
 		for hiddenIndex, hidden := range stringSlice(pillar["hideGan"]) {
@@ -225,7 +225,7 @@ func capsulePillarFacts(raw any, dayMaster string) ([]RootPosition, []string, bo
 			roots = append(roots, RootPosition{Pillar: label, Branch: strings.TrimSpace(stringValue(pillar["branch"])), Tier: hiddenStemTier(hiddenIndex)})
 		}
 	}
-	return roots, uniqueText(sameStems), firePresent, fireVisible
+	return roots, sameStems, firePresent, fireVisible
 }
 
 // hiddenStemTier 将确定性藏干顺序转换为可展示的层级标签。

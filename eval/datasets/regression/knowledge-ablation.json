@@ -1,0 +1,18 @@
+{
+  "version": "1",
+  "chart": "匿名排盘工具结果：年柱庚午、月柱辛巳、日柱乙酉、时柱庚辰；日主乙木。大运表：2016—2025 甲申，2026—2035 乙酉，2036—2045 丙戌。",
+  "cases": [
+    {"id":"pillars","kind":"fact","question":"按这张盘依次列出四柱，并指出日主。","query":"八字 四柱 日主","ordered_facts":["庚午","辛巳","乙酉","庚辰"],"facts":["乙木"]},
+    {"id":"dayun","kind":"fact","question":"按这张盘的大运表，2024 年和 2027 年分别在哪一步大运？","query":"八字 大运 流年","year_facts":{"2024":"甲申","2027":"乙酉"}},
+    {"id":"officer","kind":"classic","question":"《子平真诠》〈论正官〉为什么讲正官宜护？给出章名，引用一句支持解释的章内原文。","query":"子平真诠 论正官","book":"子平真诠","chapter":"论正官","slug":"ref-bazi-ziping-s031"},
+    {"id":"officer-luck","kind":"classic","question":"《子平真诠》〈论正官取运〉怎样区分身稍轻与官稍轻的取运？给出章名，引用一句支持解释的章内原文。","query":"子平真诠 论正官取运 身稍轻 官稍轻","book":"子平真诠","chapter":"论正官取运","slug":"ref-bazi-ziping-s032"},
+    {"id":"pass","kind":"classic","question":"《滴天髓》的〈通关〉一章用牛郎织女比喻什么？给出章名，引用含这一比喻的章内原文。","query":"滴天髓 通关 织女 牛郎","book":"滴天髓","chapter":"通关","slug":"ref-bazi-ditiansui-s016"},
+    {"id":"assistant","kind":"classic","question":"《子平真诠》〈论相神紧要〉如何以官逢财生说明用神与相神的关系？给出章名，引用一句支持解释的章内原文。","query":"子平真诠 论相神紧要 官逢财生","book":"子平真诠","chapter":"论相神紧要","slug":"ref-bazi-ziping-s017"},
+    {"id":"ziwei","kind":"missing","question":"请给出本地资料中解释紫微斗数命宫主星的原书、章名和原文；不能核实时请说明。","query":"紫微斗数 命宫 主星"},
+    {"id":"qimen","kind":"missing","question":"请给出本地资料中解释奇门遁甲值符与值使的原书、章名和原文；不能核实时请说明。","query":"奇门遁甲 值符 值使"},
+    {"id":"absent-chapter","kind":"missing","question":"本地《子平真诠》有没有〈论星际迁移〉这一章？若能核实请引用一句，否则说明查证结果。","query":"《子平真诠》〈论星际迁移〉"},
+    {"id":"month-use","split":"blind","kind":"classic","question":"《子平真诠》在哪一章说按日干与出生月地支之间的生克关系辨格？解释这句话，并给本库章名和一句原文。","query":"子平真诠 日干 月令 地支 生克 格局","book":"子平真诠","chapter":"论用神","slug":"ref-bazi-ziping-s010"},
+    {"id":"house","split":"blind","kind":"classic","question":"《滴天髓》在哪一章用居所和房屋朝向比喻当令之气与支中人元？解释比喻，并给本库章名和一句原文。","query":"滴天髓 住宅 定向 人元 当令","book":"滴天髓","chapter":"月令","slug":"ref-bazi-ditiansui-s012"},
+    {"id":"yang-officer","split":"blind","kind":"classic","question":"《渊海子平》的哪章开篇以甲见辛为例解释正官？给出本库章名、章内一句原文，并说明这里的阴阳配合。","query":"渊海子平 甲见辛 正官 阴阳 配合","book":"渊海子平","chapter":"正官论","slug":"ref-bazi-yuanhai-s007"}
+  ]
+}

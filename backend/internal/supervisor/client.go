@@ -14,8 +14,8 @@
 //	  校验失败时注入具体错误反馈，最多重试 3 次。
 //
 //	第 3 层 — 安全降级（fallbackExtract / safeFallback）：
-//	  放弃复杂路由，使用简化的单用途提取提示词。若模型完全不可用，
-//	  通过 safeFallback 基于会话状态的纯逻辑判断返回保守默认值。
+//	  文本不符合合同可继续尝试简化提取；服务拒绝请求或最终不可用时返回错误，
+//	  避免使用假定的咨询意图要求用户重复提供资料。
 //
 // # 调用入口
 //
@@ -36,6 +36,7 @@ import (
 	"context"
 	_ "embed"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -43,6 +44,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/observer-mimiron/suanming-agent/internal/contracts"
 	"github.com/observer-mimiron/suanming-agent/internal/intent"
 	"github.com/observer-mimiron/suanming-agent/internal/llm"
 	"github.com/observer-mimiron/suanming-agent/internal/observability"
@@ -135,11 +137,11 @@ func NewClient(flash llm.Chat, opts ...ClientOption) *Client {
 //
 //	第 3 层 — fallbackExtract / safeFallback：
 //	  如果所有第 2 层尝试均失败，回退到简化的提取提示词，不进行复杂路由。
-//	  如果模型完全不可用，通过 safeFallback 返回硬编码的保守默认值。
+//	  请求被永久拒绝或模型最终不可用时返回空决策，由外层投影为服务错误。
 func (c *Client) Decide(ctx context.Context, msg string, st *state.SessionState) (schemas.SupervisorDecision, error) {
 	prompt, err := loadSupervisorPrompt()
 	if err != nil {
-		return safeFallback(st), fmt.Errorf("supervisor prompt: %w", err)
+		return schemas.SupervisorDecision{}, fmt.Errorf("supervisor prompt: %w", err)
 	}
 
 	// 注入会话上下文，使 supervisor 了解已有的数据。
@@ -148,15 +150,29 @@ func (c *Client) Decide(ctx context.Context, msg string, st *state.SessionState)
 		prompt += "\n\n## 当前会话状态\n\n" + sessionCtx
 	}
 
-	messages := []llm.Message{
-		{Role: "user", Content: msg},
+	choices := routeAnchorChoices(msg, st)
+	if len(choices) != 0 {
+		prompt += fmt.Sprintf("\n本条用户原话按句号、问号、感叹号、分号或换行分为 %d 段，从 @1 开始。answer_parts.anchor 可填本项问题所在的段号，或其中一段连续原文。不同人物共享一问可引用同一段。不要拼接资料和问题。", len(choices))
 	}
+	messages := []llm.Message{{Role: "user", Content: msg}}
 
 	// 第 1 层：尝试通过强制工具使用的约束解码。
 	// 这保证响应 JSON 符合模式定义。
 	decision, err := c.structuredDecide(ctx, prompt, messages)
 	if err == nil {
+		resolveRouteAnchors(decision.AnswerParts, choices)
+		normalizeActionPart(&decision, msg)
+		normalizeReadingMethods(&decision, msg, st)
+		err = groundAnswerParts(decision, msg, st)
+		if err != nil && repairAmbiguousDecision(msg, st, &decision) {
+			err = groundAnswerParts(decision, msg, st)
+		}
+	}
+	if err == nil {
 		return decision, nil
+	}
+	if ctx.Err() != nil || rejectedRouteRequest(err, true) {
+		return schemas.SupervisorDecision{}, err
 	}
 	log.Printf("[supervisor] layer-1 structuredDecide failed: %v, falling back to text-based routing", err)
 
@@ -185,7 +201,7 @@ func (c *Client) structuredDecide(ctx context.Context, prompt string, messages [
 func (c *Client) textDecide(ctx context.Context, prompt string, messages []llm.Message, st *state.SessionState, msg string) (schemas.SupervisorDecision, error) {
 	contract, err := structured.PromptContract(supervisorTextFallbackSchema)
 	if err != nil {
-		return c.fallbackExtract(ctx, msg, st), err
+		return schemas.SupervisorDecision{}, err
 	}
 	prompt += "\n\n" + contract
 	var lastErr error
@@ -200,10 +216,22 @@ func (c *Client) textDecide(ctx context.Context, prompt string, messages []llm.M
 		resp, _, err := c.flash.Generate(callCtx, prompt, messages)
 		if err != nil {
 			lastErr = fmt.Errorf("supervisor call: %w", err)
+			if ctx.Err() != nil || rejectedRouteRequest(err, false) {
+				return schemas.SupervisorDecision{}, lastErr
+			}
 			continue
 		}
 
 		decision, validationErr := parseAndValidate(resp)
+		if validationErr == nil {
+			resolveRouteAnchors(decision.AnswerParts, routeAnchorChoices(msg, st))
+			normalizeActionPart(&decision, msg)
+			normalizeReadingMethods(&decision, msg, st)
+			validationErr = groundAnswerParts(decision, msg, st)
+			if validationErr != nil && repairAmbiguousDecision(msg, st, &decision) {
+				validationErr = groundAnswerParts(decision, msg, st)
+			}
+		}
 		if validationErr == nil {
 			return decision, nil
 		}
@@ -217,7 +245,31 @@ func (c *Client) textDecide(ctx context.Context, prompt string, messages []llm.M
 	}
 
 	// 所有重试耗尽——回退到聚焦提取。
-	return c.fallbackExtract(ctx, msg, st), lastErr
+	decision, extractErr := c.fallbackExtract(ctx, msg, st)
+	if extractErr != nil {
+		return decision, extractErr
+	}
+	return decision, lastErr
+}
+
+// rejectedRouteRequest 对无法通过改变路由格式恢复的 4xx 停止调用供应商。
+// 结构化接口明确拒绝工具时允许转文本一次，鉴权和模型名错误沿用同一配置重发没有意义。
+func rejectedRouteRequest(err error, structured bool) bool {
+	status, ok := llm.ModelHTTPStatus(err)
+	if !ok || status < 400 || status >= 500 || llm.HTTPStatusRetryable(status) {
+		return false
+	}
+	if structured && (status == 400 || status == 422) {
+		detail := strings.ToLower(err.Error())
+		toolOption := strings.Contains(detail, "tool") || strings.Contains(detail, "function_call")
+		unsupported := strings.Contains(detail, "not support") || strings.Contains(detail, "unsupported") ||
+			strings.Contains(detail, "unknown parameter") || strings.Contains(detail, "not allowed") ||
+			strings.Contains(detail, "invalid schema")
+		if toolOption && unsupported {
+			return false
+		}
+	}
+	return true
 }
 
 // ExtractProfile 使用聚焦的简化提取链从消息中抽取出生资料和问题文本。
@@ -226,7 +278,10 @@ func (c *Client) textDecide(ctx context.Context, prompt string, messages []llm.M
 // 适用场景：normalizeApprovedRoute 检测到消息明显包含出生时间但 LLM 未在 slots.profile 中填充，
 // 此时调用本方法做一次轻量级的补抽，避免让 orchestrator 带着空 profile 进入后续流程。
 func (c *Client) ExtractProfile(ctx context.Context, msg string, st *state.SessionState) (map[string]any, string, error) {
-	decision := c.fallbackExtract(ctx, msg, st)
+	decision, err := c.fallbackExtract(ctx, msg, st)
+	if err != nil {
+		return nil, "", err
+	}
 	profile := decision.Slots.Profile
 	if profile == nil {
 		profile = map[string]any{}
@@ -274,11 +329,15 @@ func parseAndValidateToolOutput(raw string) (schemas.SupervisorDecision, error) 
 		return schemas.SupervisorDecision{}, fmt.Errorf("trailing data: %w", err)
 	}
 	d := schemas.SupervisorDecision{
-		ConversationIntent: output.ConversationIntent, PrimaryDomain: output.PrimaryDomain, SecondaryDomains: output.SecondaryDomains,
+		PendingAction: output.PendingAction, AnswerParts: output.AnswerParts, ConversationIntent: output.ConversationIntent, PrimaryDomain: output.PrimaryDomain, SecondaryDomains: output.SecondaryDomains,
 		TaskIntent: output.TaskIntent, NeedsClarification: output.NeedsClarification, ClarificationQuestion: output.ClarificationQuestion,
 		Parallelizable: output.Parallelizable, Confidence: output.Confidence,
-		Slots:       schemas.DecisionSlots{Profile: output.Slots.Profile, QuestionText: output.Slots.QuestionText, TimeScope: output.Slots.TimeScope, TargetSubject: output.Slots.TargetSubject, Language: output.Slots.Language},
-		PolicyHints: schemas.PolicyHints{NeedsKnowledge: output.PolicyHints.NeedsKnowledge, NeedsQimen: output.PolicyHints.NeedsQimen, QimenMode: output.PolicyHints.QimenMode, ProfileRequirement: output.PolicyHints.ProfileRequirement, CanReuseSessionProfile: output.PolicyHints.CanReuseSessionProfile, CanReuseCachedResult: output.PolicyHints.CanReuseCachedResult},
+		Slots: schemas.DecisionSlots{Profile: output.Slots.Profile, QuestionText: output.Slots.QuestionText, TimeScope: output.Slots.TimeScope, TargetSubject: output.Slots.TargetSubject, Language: output.Slots.Language},
+		PolicyHints: schemas.PolicyHints{
+			BaziTopicOnly: output.PolicyHints.BaziTopicOnly, NeedsKnowledge: output.PolicyHints.NeedsKnowledge,
+			NeedsQimen: output.PolicyHints.NeedsQimen, QimenMode: output.PolicyHints.QimenMode, ProfileRequirement: output.PolicyHints.ProfileRequirement,
+			CanReuseSessionProfile: output.PolicyHints.CanReuseSessionProfile, CanReuseCachedResult: output.PolicyHints.CanReuseCachedResult,
+		},
 	}
 	d.Normalize()
 	return validateDecisionSemantics(d)
@@ -287,6 +346,9 @@ func parseAndValidateToolOutput(raw string) (schemas.SupervisorDecision, error) 
 // validateDecisionSemantics checks the business rules shared by both route output forms.
 func validateDecisionSemantics(d schemas.SupervisorDecision) (schemas.SupervisorDecision, error) {
 
+	if err := contracts.ValidateAnswerParts(d.AnswerParts); err != nil {
+		return d, err
+	}
 	// collect_profile + 空 profile 是合法状态：
 	// 用户表示想排盘但还没提供出生信息，系统应该追问。
 	// 出生信息被遗漏的情况由 normalizeApprovedRoute 的 extractBirthSlots 路径兜底。
@@ -300,7 +362,7 @@ func validateDecisionSemantics(d schemas.SupervisorDecision) (schemas.Supervisor
 		}
 	}
 
-	if (d.TaskIntent == "timing_followup" || d.TaskIntent == "cross_domain_consult") && d.Slots.QuestionText == "" {
+	if (d.TaskIntent == "timing_followup" || d.TaskIntent == "cross_domain_consult") && d.Slots.QuestionText == "" && len(d.AnswerParts) == 0 {
 		return d, fmt.Errorf("task_intent 为 %s，但 slots.question_text 为空。必须提取用户的核心问题", d.TaskIntent)
 	}
 	if d.PolicyHints.QimenMode != "" && d.PolicyHints.QimenMode != "none" && d.PolicyHints.QimenMode != "supplement" && d.PolicyHints.QimenMode != "primary" {
@@ -343,25 +405,36 @@ func fallbackExtractPrompt() string {
 
 如果消息没有出生信息，把用户问题放进 slots.question_text；不要猜缺失资料。
 
-不要在这里扩展完整术数路由策略。其他缺省字段保持保守默认值即可。
+资料和问题同时出现时保留两者。按下方合同输出完整 JSON，未提供的资料字段留空；不因本轮是在补抽就推定用户缺资料。
 
 只返回 JSON，不要 markdown，不要额外说明。`
 }
 
-func (c *Client) fallbackExtract(ctx context.Context, msg string, st *state.SessionState) schemas.SupervisorDecision {
-	prompt := fallbackExtractPrompt()
+// errExtractionContract 只标记最后一次提取也未返回能读取的决策。
+var errExtractionContract = errors.New("没有取得合约内的路由提取结果")
+
+// fallbackExtract 尝试一轮聚焦提取；格式仍不合约时保守降级，模型调用失败时没有可执行路由。
+func (c *Client) fallbackExtract(ctx context.Context, msg string, st *state.SessionState) (schemas.SupervisorDecision, error) {
+	contract, err := structured.PromptContract(supervisorTextFallbackSchema)
+	if err != nil {
+		return schemas.SupervisorDecision{}, err
+	}
+	prompt := fallbackExtractPrompt() + "\n" + contract
+	if needsPartList(msg, st) {
+		prompt += "\n本轮包含多项请求，保留 answer_parts 及每项的对象、方法和连续原文 anchor；不要将多人的出生资料合并为一个 profile。"
+	}
 	if sessionCtx := buildSessionContext(st); sessionCtx != "" {
 		prompt += "\n\n## 当前会话状态\n\n" + sessionCtx
 	}
 	messages := []llm.Message{{Role: "user", Content: msg}}
 	resp, _, err := c.flash.Generate(ctx, prompt, messages)
 	if err != nil {
-		return safeFallback(st)
+		return schemas.SupervisorDecision{}, err
 	}
 
 	d, err := parseDecision(resp)
 	if err != nil {
-		return safeFallback(st)
+		return safeFallback(st), errors.Join(errExtractionContract, err)
 	}
 	// 确保回退后关键字段有合理的默认值。
 	if d.ConversationIntent == "" {
@@ -377,7 +450,7 @@ func (c *Client) fallbackExtract(ctx context.Context, msg string, st *state.Sess
 	if d.TaskIntent == "" {
 		d.TaskIntent = "collect_profile"
 	}
-	return d
+	return d, nil
 }
 
 // buildSessionContext 构建当前会话状态的摘要，注入到 supervisor 系统提示词中。
@@ -385,7 +458,7 @@ func (c *Client) fallbackExtract(ctx context.Context, msg string, st *state.Sess
 // 让 LLM 感知已有数据状态，从而做出更合理的路由决策。摘要包含：
 //   - 已有资料（JSON 格式）及完整度评估
 //   - 命盘状态（是否已有计算结果可复用）
-//   - 上一轮用户问题（用于多轮对话的上下文连贯性）
+//   - 仍等待用户回应的明确问题及等待原因，避免把已完成的咨询当作本轮目标
 //   - 当前日期（用于判断"今天"/"最近"等相对时间表述）
 func buildSessionContext(st *state.SessionState) string {
 	now := time.Now().Format("2006-01-02")
@@ -397,12 +470,20 @@ func buildSessionContext(st *state.SessionState) string {
 	hasChart := st.HasBaziResult()
 	isComplete := st.IsProfileComplete()
 	hasGuidance := st.Guidance != nil
+	waiting := st.ManagerContext.WaitingOn == "user_reply"
 
-	if !hasProfile && !hasChart && !hasGuidance && st.LastUserQuestion == "" {
+	if st.Pending == nil && !hasProfile && !hasChart && !hasGuidance && st.LastUserQuestion == "" && !waiting {
 		return fmt.Sprintf("会话状态：新会话，尚无任何用户资料或命盘。\n当前日期：%s", now)
 	}
 
 	parts := []string{fmt.Sprintf("当前日期：%s", now)}
+	for _, person := range st.Subjects {
+		parts = append(parts, "已有对象："+person.Display)
+	}
+	if st.Pending != nil {
+		b, _ := json.Marshal(st.Pending.Parts)
+		parts = append(parts, "待补充的问题（仅用户明确补资料或消歧时恢复）："+string(b))
+	}
 	if hasProfile {
 		profileJSON, _ := json.Marshal(st.Profile)
 		parts = append(parts, fmt.Sprintf("已有资料：%s", string(profileJSON)))
@@ -438,6 +519,16 @@ func buildSessionContext(st *state.SessionState) string {
 	if st.LastUserQuestion != "" {
 		parts = append(parts, fmt.Sprintf("上一轮问题：%s", st.LastUserQuestion))
 	}
+	if waiting {
+		if st.Execution.Gate.Reason == "consultation_goal_unclear" {
+			parts = append(parts, "上轮等待用户选择咨询方向，出生资料本身不代表用户已选定问题。")
+		} else if question := strings.TrimSpace(st.LastInput.QuestionText); question != "" {
+			parts = append(parts, fmt.Sprintf("上轮待完成的问题：%s", question))
+			if reason := strings.TrimSpace(st.Execution.Gate.Reason); reason != "" {
+				parts = append(parts, fmt.Sprintf("上轮等待用户回应的原因：%s", reason))
+			}
+		}
+	}
 
 	return strings.Join(parts, "\n")
 }
@@ -460,7 +551,7 @@ func reusableProfileKeys(profile map[string]any) []string {
 	return keys
 }
 
-// safeFallback（第 3b 层）：LLM 不可用时的硬编码保守默认值。
+// safeFallback 在有模型文本但无法解析结构时按当前会话给出保守默认值。
 // 不进行网络调用——纯基于当前会话状态的逻辑判断。
 func safeFallback(st *state.SessionState) schemas.SupervisorDecision {
 	needsClarification := !st.IsProfileComplete() && !st.HasBaziResult()

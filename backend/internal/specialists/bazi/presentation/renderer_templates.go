@@ -40,34 +40,15 @@ func renderPresentationFactsOnlyDegradedTemplate(state FinalReplyInput) string {
 
 // factsOnlyStrengthBullets 只展示确定性扶抑证据，保证降级答复不伪装为强弱裁断。
 
-// renderFullTemplate 先给出本命总览，再展开静态、全程和当前各自的已验收结论。
-// 每层仍只消费所属投影，不重判命理结论。
+// renderPresentationFullTemplate 分别展示本命、全程和当前已验收的判断。
+// 流年的一致性条件与当年的触发依据一起展示。
 func renderPresentationFullTemplate(state FinalReplyInput) string {
 	var b strings.Builder
 	writeFinalOverview(&b, state)
 
 	writeHeading(&b, "强弱视角")
 	writeConclusion(&b, buildStrengthConclusion(state))
-	strengthBullets := []string{}
-	seenStrength := map[string]struct{}{}
-	for _, item := range []struct {
-		label string
-		value string
-	}{
-		{label: "依据", value: firstDisplayText(state.StaticSynthesis.Strength.Reasoning, state.StaticSynthesis.StrengthBalance)},
-	} {
-		value := strings.TrimSpace(item.value)
-		key := displayFingerprint(value)
-		if key == "" {
-			continue
-		}
-		if _, exists := seenStrength[key]; exists {
-			continue
-		}
-		seenStrength[key] = struct{}{}
-		strengthBullets = append(strengthBullets, labeledBullet(item.label, value))
-	}
-	writeBullets(&b, strengthBullets)
+	writeBullets(&b, []string{labeledBullet("扶抑依据", state.Facts.StrengthEvidence)})
 	if usage := strings.TrimSpace(state.Facts.UsageSummary); usage != "" {
 		writeBullets(&b, usageBullets(usage))
 	}
@@ -112,20 +93,44 @@ func renderPresentationFullTemplate(state FinalReplyInput) string {
 		writeBullets(&b, []string{labeledBullet("依据", joinOrDefault(buildLiunianFactBullets(state), "本轮未形成流年依据。"))})
 	} else {
 		writeConclusion(&b, buildLiunianConclusion(state))
-		writeBullets(&b, []string{labeledBullet("依据", joinOrDefault(state.DynamicSynthesis.TriggerSignals, "本轮未形成流年依据。"))})
+		writeBullets(&b, []string{
+			labeledBullet("依据", joinOrDefault(state.DynamicSynthesis.TriggerSignals, "本轮未形成流年依据。")),
+			labeledBullet("判断条件", strings.Join(uniqueText(state.DynamicSynthesis.ConsistencyFlags), "、")),
+		})
 	}
 
 	return strings.TrimSpace(b.String())
 }
 
-// writeFinalOverview 在报告末尾收束本命主轴、限制、发挥方向与阶段走势。
-// 这些内容都来自已验证槽位，展示层不新增性格、事业或婚姻断语。
-
+// renderPresentationTopicTemplate 按用户所问的单一主题或三种取法展示已计算的依据与取舍条件。
 func renderPresentationTopicTemplate(state FinalReplyInput) string {
 	var b strings.Builder
+	if state.AnalysisPlan.TopicMode == "method_comparison" {
+		writeHeading(&b, "直接回答")
+		writeBullets(&b, []string{
+			labeledBullet("格局取用", firstDisplayText(buildPresentationPatternConclusion(state), "本盘尚不能定格局路线。")),
+			labeledBullet("扶抑取用", firstDisplayText(state.Facts.UsageSummary, state.StaticSynthesis.Usage.Fuyi, "本盘尚不能给出扶抑候选。")),
+			labeledBullet("调候取用", firstDisplayText(state.StaticSynthesis.TiaohouAnchor, state.StaticSynthesis.Usage.Tiaohou, "本盘尚不能定具体调候用神。")),
+		})
+		writeHeading(&b, "命盘依据")
+		writeBullets(&b, []string{
+			labeledBullet("格局依据", firstDisplayText(buildPresentationPatternEvidence(state), state.Facts.MonthCommand)),
+			labeledBullet("扶抑依据", firstDisplayText(state.Facts.StrengthEvidence, "工具未返回可展示的扶抑证据。")),
+			labeledBullet("调候依据与边界", state.StaticSynthesis.TiaohouConstraint),
+		})
+		writeClassicalReferences(&b, state)
+		writeHeading(&b, "建议")
+		writeConclusion(&b, "解释格局成败时用月令和成局条件；解释强弱时用生扶与耗泄；解释寒暖燥湿时用调候资料。同一种五行可以在三项中承担不同作用；调候资料不足时保留待定。")
+		return strings.TrimSpace(b.String())
+	}
 	topicMode := normalizedTopicMode(state.AnalysisPlan.TopicMode)
+	direct := buildPresentationTopicDirectConclusion(state)
+	pattern := topicPatternVerdict(state.StaticSynthesis)
+	if pattern == direct {
+		pattern = "" // 同一判断只在直接回答出现一次，依据部分展示独立材料。
+	}
 	writeHeading(&b, "直接回答")
-	writeConclusion(&b, buildPresentationTopicDirectConclusion(state))
+	writeConclusion(&b, direct)
 	if focus := buildPresentationTopicFocusAnswer(state); focus != "" {
 		writeBullets(&b, []string{
 			"**这次追问的关键**：" + focus,
@@ -155,17 +160,17 @@ func renderPresentationTopicTemplate(state FinalReplyInput) string {
 	case "conservative_reason":
 		writeConclusion(&b, "本节仅展示上游提供的裁断与反证。")
 		writeBullets(&b, []string{
-			labeledBullet("裁断", firstDisplayText(state.StaticSynthesis.PatternOutcome, "本轮未形成格局裁断。")),
+			labeledBullet("裁断", pattern),
 			"**限制面**：" + buildPresentationLimitationText(state),
 			"**依据**：" + firstDisplayText(buildPresentationPatternEvidence(state), "本轮未形成命盘依据。"),
 		})
 	default:
-		writeConclusion(&b, "本节仅展示上游提供的命盘裁断。")
 		writeBullets(&b, []string{
 			"**主轴**：" + firstDisplayText(state.StaticSynthesis.MainAxis, "本轮未形成主轴裁断。"),
-			labeledBullet("裁断", firstDisplayText(state.StaticSynthesis.PatternOutcome, "本轮未形成格局裁断。")),
+			labeledBullet("裁断", pattern),
 			"**限制**：" + buildTopicConstraintText(state),
 		})
+		writeClassicalReferences(&b, state)
 	}
 
 	writeHeading(&b, "建议")
@@ -182,47 +187,45 @@ func renderPresentationTopicTemplate(state FinalReplyInput) string {
 	return strings.TrimSpace(b.String())
 }
 
+// renderPresentationYearTemplate 展示单年已验收结论和可复算依据，缺少结果时保留限制。
 func renderPresentationYearTemplate(state FinalReplyInput) string {
 	var b strings.Builder
-	if state.DynamicSynthesis.FactsOnly {
-		writeHeading(&b, "年度判断")
-		conclusion := "受授权边界限制，本轮只展示可复算年度事实，不判断现实应事。"
-		writeConclusion(&b, conclusion)
-		writeParagraphs(&b, []string{"原局参考：" + fallbackText(state.StaticSynthesis.MainAxis, "静态综合未提供主轴裁断。")})
+	writeHeading(&b, "年度判断")
+	factsOnly := state.DynamicSynthesis.FactsOnly || state.StaticSynthesis.FactsOnly
+	if factsOnly {
+		writeConclusion(&b, "目前只有这一年的盘面信息，不能回答你问的具体问题。")
+	} else {
+		writeConclusion(&b, conclusionOrDefault("目前没有形成这一年的具体判断。", buildLiunianConclusion(state)))
+	}
 
-		writeHeading(&b, "作用机制")
-		writeConclusion(&b, "本轮仅保留工具计算的流年与当前大运事实。")
+	// 年度裁断和静态专题分别有自己的依据，本命结论不能当作该年的回答。
+	trend := strings.TrimSpace(state.DynamicSynthesis.CurrentTrend)
+	if factsOnly || trend == strings.TrimSpace(state.DynamicSynthesis.LiunianFocus) {
+		trend = ""
+	}
+	hasFacts := strings.TrimSpace(state.Facts.LiunianGanZhi) != "" ||
+		strings.TrimSpace(state.Facts.LiunianTenGod) != "" ||
+		strings.TrimSpace(state.Facts.CurrentDayunGanZhi) != "" ||
+		len(filterNonEmpty(state.Facts.LiunianRelations)) > 0
+	if trend != "" || hasFacts {
+		writeHeading(&b, "依据")
+		writeParagraphs(&b, []string{trend})
+		if hasFacts {
+			writeBullets(&b, buildLiunianFactBullets(state))
+		}
+	}
 
-		writeHeading(&b, "重点应期")
-		writeConclusion(&b, "流年只展示干支、十神和已计算关系，不展开具体应期。")
-		writeBullets(&b, buildLiunianFactBullets(state))
-
-		writeHeading(&b, "建议")
-		writeConclusion(&b, "本轮不依据未通过的动态综合给出行动建议。")
+	if factsOnly {
 		return strings.TrimSpace(b.String())
 	}
-	writeHeading(&b, "年度判断")
-	writeConclusion(&b, conclusionOrDefault("本轮未形成年度裁断。", buildLiunianConclusion(state)))
-	writeParagraphs(&b, []string{
-		buildPresentationTopicDirectParagraph(state),
-	})
 
-	writeHeading(&b, "作用机制")
-	writeConclusion(&b, "本节仅展示上游提供的动态推盘步骤。")
-	writeSteps(&b, ensureSteps(state.DynamicSynthesis.ReasoningSteps, []string{
-		"本轮未形成动态推盘步骤。",
-	}))
-
-	writeHeading(&b, "重点应期")
-	writeConclusion(&b, "本节仅展示上游提供的流年信息。")
-	writeBullets(&b, []string{
-		"**年性**：" + firstDisplayText(renderWindowLevel(state.DynamicSynthesis.WindowLevel), "本轮未形成流年等级。"),
-		"**触发点**：" + joinOrDefault(state.DynamicSynthesis.TriggerSignals, "本轮未给出更细触发点。"),
-		"**应事领域**：" + firstDisplayText(state.DynamicSynthesis.LiunianFocus, "本轮未形成应事领域。"),
-		"**限制**：" + buildDynamicConstraintText(state),
-	})
-
-	writeHeading(&b, "建议")
-	writeConclusion(&b, buildPresentationTopicAdviceConclusion(state))
+	limits := append([]string{}, state.DynamicSynthesis.ConsistencyFlags...)
+	limits = append(limits, state.DynamicSynthesis.Risks...)
+	limits = append(limits, state.StaticSynthesis.CounterEvidence)
+	for _, limit := range uniqueText(limits) {
+		if limit != "" && limit != "本轮不输出风险判断。" && limit != "只作结构说明" {
+			writeBullets(&b, []string{"**限制**：" + limit})
+		}
+	}
 	return strings.TrimSpace(b.String())
 }

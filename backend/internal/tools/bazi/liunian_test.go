@@ -130,3 +130,15 @@ func TestComputeLiunianChonghe(t *testing.T) {
 		t.Errorf("computeLiunianChonghe 未检测到流年午与大运子的子午六冲，got：%v", items)
 	}
 }
+
+func TestLiuNianPreservesExplicitMidnightHour(t *testing.T) {
+	result, err := (&BaziLiuNianTool{}).Execute(context.Background(), map[string]any{
+		"target_year": 2027.0, "target_month": 1.0, "target_day": 3.0, "target_hour": 0.0, "target_minute": 2.0, "bazi_result": map[string]any{},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := result.(map[string]any)["liunian_target_at"]; got != "2027-01-03 00:02:00" {
+		t.Fatal(got)
+	}
+}

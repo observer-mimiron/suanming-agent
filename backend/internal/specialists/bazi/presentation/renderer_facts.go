@@ -8,10 +8,7 @@ import "strings"
 
 // factsOnlyStrengthBullets 只展示确定性扶抑证据，保证降级答复不伪装为强弱裁断。
 func factsOnlyStrengthBullets(state FinalReplyInput) []string {
-	strength := strings.TrimSpace(state.StaticSynthesis.StrengthBalance)
-	if strength == "" {
-		strength = state.Facts.StrengthEvidence
-	}
+	strength := strings.TrimSpace(state.Facts.StrengthEvidence)
 	if strength == "" {
 		return []string{"**强弱证据**：工具未返回可展示的扶抑证据。"}
 	}
@@ -26,9 +23,7 @@ func buildStaticFactBullets(state FinalReplyInput) []string {
 	if dayGan := strings.TrimSpace(state.Facts.DayMaster); dayGan != "" {
 		items = append(items, "**日主**："+dayGan)
 	}
-	if strength := strings.TrimSpace(state.StaticSynthesis.StrengthBalance); strength != "" {
-		items = append(items, "**扶抑证据**："+strength)
-	} else if strength := strings.TrimSpace(state.Facts.StrengthEvidence); strength != "" {
+	if strength := strings.TrimSpace(state.Facts.StrengthEvidence); strength != "" {
 		items = append(items, "**扶抑证据**："+strength)
 	}
 	if pattern := strings.TrimSpace(state.Facts.PatternSummary); pattern != "" {

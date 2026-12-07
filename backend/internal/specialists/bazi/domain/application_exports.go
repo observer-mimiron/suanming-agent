@@ -51,6 +51,20 @@ func MapValue(src map[string]any, key string) map[string]any { return mapValue(s
 // PillarFactSummary returns the deterministic four-pillars summary.
 func PillarFactSummary(raw any) string { return pillarFactSummary(raw) }
 
+// CompletePillarFactSummary 只在年、月、日、时四柱干支齐全时返回摘要，供单项查盘使用。
+func CompletePillarFactSummary(raw any) string {
+	pillars := profileMapSlice(raw)
+	if len(pillars) != 4 {
+		return ""
+	}
+	for _, pillar := range pillars {
+		if stringValue(pillar["ganZhi"]) == "" && (stringValue(pillar["stem"]) == "" || stringValue(pillar["branch"]) == "") {
+			return ""
+		}
+	}
+	return pillarFactSummary(pillars)
+}
+
 // FirstUnauthorizedMinorOutcomeSignal identifies an age-scope violation.
 func FirstUnauthorizedMinorOutcomeSignal(text string) (string, string) {
 	return firstUnauthorizedMinorOutcomeSignal(text)

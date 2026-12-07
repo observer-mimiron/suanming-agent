@@ -1,6 +1,46 @@
 package application
 
-import "testing"
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"github.com/observer-mimiron/suanming-agent/internal/specialists/ziwei/adapter"
+)
+
+func TestAnnualPalaceLabelsSeparateSmallLimitFromAnnualLifePalace(t *testing.T) {
+	params := map[string]any{"year": 1993.0, "month": 9.0, "day": 16.0, "hour": 10.0, "minute": 20.0, "longitude": 116.4074, "gender": "女", "target_year": 2027.0, "age": 35.0}
+	raw, err := (&adapter.ZiWeiCalcTool{}).Execute(context.Background(), params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	annual, err := (&adapter.ZiWeiLiuNianTool{}).Execute(context.Background(), params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	chart := raw.(map[string]any)
+	chart["liunian"] = annual
+	encoded, err := json.Marshal(chart)
+	var restored map[string]any
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(encoded, &restored); err != nil {
+		t.Fatal(err)
+	}
+	for _, source := range []map[string]any{chart, restored} {
+		got := BuildDataBlock(source)
+		for _, want := range []string{"**命宫地支**：", "**小限宫位**：交友宫", "**流年命宫**：未提供", `"year":2027`, `"year_branch":"未"`, "化禄"} {
+			if !strings.Contains(got, want) {
+				t.Errorf("missing %q in %s", want, got)
+			}
+		}
+		if source["liunian"].(map[string]any)["age_palace"] != "交友" || strings.Contains(got, "age_palace") {
+			t.Fatal("应保留原工具字段，对专家使用明确的宫位名称")
+		}
+	}
+}
 
 func TestBuildDataBlockPreservesZiweiPromptContract(t *testing.T) {
 	got := BuildDataBlock(map[string]any{
@@ -56,5 +96,15 @@ func TestBuildDataBlockKeepsEmptyPayloadFallback(t *testing.T) {
 		"**⚠️ 紫微命盘数据已就绪，直接引用解读，禁止调用 ziwei_calc/ziwei_liunian。**\n"
 	if got != want {
 		t.Fatalf("BuildDataBlock() empty payload = %q, want %q", got, want)
+	}
+}
+
+func TestNatalProjectionShowsRecordedStarDetails(t *testing.T) {
+	chart := map[string]any{"palaces": []map[string]any{{"name": "福德", "major_stars": []map[string]string{{"name": "天机", "brightness": "旺", "mutagen": "化科"}}, "minor_stars": []map[string]string{{"name": "文曲", "brightness": "平"}, {"name": "右弼"}}}}}
+	got := BuildDataBlock(chart)
+	for _, want := range []string{"**福德宫主星**：天机\n", "**福德宫主星状态**：天机（旺、化科）", "**福德宫辅星**：文曲（平）、右弼"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("缺少 %s", want)
+		}
 	}
 }

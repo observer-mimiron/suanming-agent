@@ -1,6 +1,9 @@
 package application
 
 import (
+	"encoding/json"
+	"reflect"
+	"slices"
 	"testing"
 
 	bazidomain "github.com/observer-mimiron/suanming-agent/internal/specialists/bazi/domain"
@@ -79,5 +82,57 @@ func TestProjectCanonicalDynamicSynthesisUsesFactsOnlyForOmittedVerdicts(t *test
 
 	if dynamic.Source != bazidomain.FactsOnlySource {
 		t.Fatalf("dynamic source = %q, want %q", dynamic.Source, bazidomain.FactsOnlySource)
+	}
+}
+
+// TestEvidenceProjectionKeepsEverySourceAndTopic 验证跨主题共享与不同来源之间的界限，保留旧数据和原句。
+func TestEvidenceProjectionKeepsEverySourceAndTopic(t *testing.T) {
+	const first = "先查  月令。\n核对原文。"
+	a := bazidomain.Citation{Classic: "甲书", Chapter: "一章", Quotes: []string{first, "另一条。"}}
+	b := bazidomain.Citation{Classic: "甲书", Chapter: "二章", Quotes: []string{first}}
+	c := bazidomain.Citation{Classic: "乙书", Quotes: []string{first}}
+	bundle := bazidomain.EvidenceBundle{Stage: "static", Citations: []bazidomain.Citation{a, b}, Background: []string{"检索片段"}, Conflicts: []string{"版本有异"},
+		TopicBuckets: map[string][]bazidomain.Citation{
+			"A": {{Classic: a.Classic, Chapter: a.Chapter, Quotes: []string{first, first}}, c},
+			"B": {{Classic: a.Classic, Chapter: a.Chapter, Quotes: []string{first, "另一条。"}}},
+		}}
+	initial := bazidomain.CharterState{EvidenceBundle: bundle, StaticSynthesis: bazidomain.StaticSynthesis{Citations: []bazidomain.Citation{
+		{Classic: a.Classic, Chapter: a.Chapter, Quotes: []string{first, "上轮单独引文。"}}, b, c, {Classic: "旧书"},
+	}}}
+	before, err := json.Marshal(initial)
+	if err != nil {
+		t.Fatal(err)
+	}
+	natal, view := BuildNatalAssessmentAndEvidence(initial)
+	raw, err := json.Marshal(view)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded struct {
+		Citations  []citedPassage `json:"citations"`
+		Background []string       `json:"background_snippets_not_for_quotation"`
+		Conflicts  []string       `json:"conflicts"`
+	}
+	if err = json.Unmarshal(raw, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	want := []citedPassage{
+		{sourceQuote{a.Classic, a.Chapter, first}, []string{"A", "B"}}, {sourceQuote{a.Classic, a.Chapter, "另一条。"}, []string{"B"}},
+		{sourceQuote{b.Classic, b.Chapter, first}, nil}, {sourceQuote{c.Classic, c.Chapter, first}, []string{"A"}},
+	}
+	if !reflect.DeepEqual(decoded.Citations, want) || !slices.Equal(decoded.Background, bundle.Background) || !slices.Equal(decoded.Conflicts, bundle.Conflicts) {
+		t.Fatalf("incomplete evidence %s", raw)
+	}
+	wantNatal := []bazidomain.Citation{{Classic: a.Classic, Chapter: a.Chapter, Quotes: []string{"上轮单独引文。"}}, {Classic: "旧书"}}
+	if !reflect.DeepEqual(natal.Citations, wantNatal) {
+		t.Fatalf("unshared sources = %+v", natal.Citations)
+	}
+	after, err := json.Marshal(initial)
+	if err != nil || string(before) != string(after) {
+		t.Fatal("projection mutated its input")
+	}
+	repeat, err := json.Marshal(BuildEvidenceBundleView(bundle, true))
+	if err != nil || string(repeat) != string(raw) {
+		t.Fatal("unstable evidence order")
 	}
 }

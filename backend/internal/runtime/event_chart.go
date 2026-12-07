@@ -20,6 +20,7 @@ func emitChartFromToolResult(ctx context.Context, sink EventSink, toolName, resu
 	if err := json.Unmarshal([]byte(resultJSON), &payload); err != nil || payload == nil {
 		return
 	}
+	ctx = context.WithValue(ctx, chartToolKey{}, toolName)
 	_ = emitEventWithTrace(ctx, sink, Event{Type: "component", Data: map[string]any{
 		"type": chartType, "payload": payload,
 	}}, map[string]any{

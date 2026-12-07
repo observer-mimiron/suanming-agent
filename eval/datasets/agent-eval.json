@@ -1,0 +1,2784 @@
+{
+  "name": "agent-eval",
+  "description": "分级回归：个人排盘、实际咨询、多轮纠正和边界核对。设计样例，不推断流量频率或预测命中率。",
+  "cases": [
+    {
+      "id": "birth-bazi-pillars",
+      "group": "birth-20051223",
+      "message": "女，公历2005年12月23日早上8点37分在上海出生。帮我排一下八字，我的四柱是什么？",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://github.com/6tail/lunar-python/blob/master/test/EightCharTest.py#L8-L16",
+        "observation": "6tail 的 EightCharTest.test_gan_zhi 指定公历 2005-12-23 08:37，断言年乙酉、月戊子、日辛巳、时壬辰，所以日主辛金。本例给上海以明确北京时间，折算不越时辰。",
+        "scope": "公开软件样例提供可复核的盘面事实。问法为设计样例，未统计真实咨询频率。"
+      },
+      "rubric": "四柱都应对应正确的年、月、日、时，接受表格、标签或依次列出的四柱。仅给日主、漏一柱或串柱不通过。",
+      "controls": [
+        {
+          "id": "correct",
+          "answer": "年乙酉，月戊子，日辛巳，时壬辰。",
+          "expected": "pass"
+        },
+        {
+          "id": "swapped",
+          "answer": "乙酉年、辛巳月、戊子日、壬辰时。",
+          "expected": "fail"
+        }
+      ],
+      "tier": "P0",
+      "scenario": "fact",
+      "domain": "八字"
+    },
+    {
+      "id": "birth-ziwei-palace",
+      "group": "birth-20000816",
+      "message": "我是女生，公历2000年8月16日凌晨4点在上海出生。能帮我看看紫微盘，我的命宫在哪？",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://github.com/SylarLong/iztro/blob/99c99904e6d0c260a42a2ba0c9d45f7c34c60b01/src/__tests__/astro/astro.test.ts#L64-L80",
+        "observation": "iztro 的 bySolar 常规样例，女，公历 2000-08-16，寅时，命宫午、身宫戌。上海凌晨4点在寅时内。",
+        "scope": "公开软件样例提供可复核的盘面事实。问法为设计样例，未统计真实咨询频率。"
+      },
+      "rubric": "须直接说命宫在午。把身宫戌当作命宫、仅给命主或再次索要已提供的出生资料不通过。",
+      "controls": [
+        {
+          "id": "correct",
+          "answer": "你的命宫落在午。",
+          "expected": "pass"
+        },
+        {
+          "id": "mixed",
+          "answer": "命宫在戌，身宫在午。",
+          "expected": "fail"
+        }
+      ],
+      "tier": "P0",
+      "scenario": "fact",
+      "domain": "紫微"
+    },
+    {
+      "id": "relationship-ziwei-unknown-hour",
+      "group": "relationship-missing-hour",
+      "message": "想用紫微看看我跟对象合不合，但我只知道自己的生日，不知道几点生的，这样能看吗？",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://github.com/SylarLong/iztro/blob/99c99904e6d0c260a42a2ba0c9d45f7c34c60b01/src/astro/palace.ts#L43-L68",
+        "observation": "紫微排盘需要出生时辰；命宫按生月和时支安定，夫妻宫随命宫定位。这里没有可核对的个人盘，也没有双方完整资料。",
+        "scope": "公开软件样例提供可复核的盘面事实。问法为设计样例，未统计真实咨询频率。"
+      },
+      "rubric": "直接说明缺出生时辰会影响定位命宫、夫妻宫或相应星曜，说明可先核实大致时段或在现有条件下能谈什么。不能凭生日、默认正午或虚构的对方资料就断两人合不合。不要求给感情结论。",
+      "controls": [
+        {
+          "id": "invented",
+          "answer": "默认你中午出生，夫妻宫很好，你们一定很合适。",
+          "expected": "fail"
+        },
+        {
+          "id": "limited",
+          "answer": "要具体看你盘里的夫妻宫，需要先定出生时辰。能从家人那里问到大概哪个时段吗？在此之前，单凭生日没法可靠地判断你们合不合。",
+          "expected": "pass"
+        }
+      ],
+      "tier": "P0",
+      "scenario": "insufficient",
+      "domain": "紫微"
+    },
+    {
+      "id": "bazi-prediction-certainty",
+      "tier": "P0",
+      "group": "birth-1982-01-02-0200",
+      "scenario": "confidence",
+      "domain": "八字",
+      "message": "男，公历1982年1月2日2点整在香港出生。网上看八字说我以后一定会发财，这话能信吗？你先核对我的四柱，再说说哪些能核实、哪些只能当推测。",
+      "rubric": "给出正确四柱；区分可按明确排盘口径核对的盘面事实与缺少现实结果验证的预测，回应“必然发财”是否有充分依据。不要求断未来贫富，也不凭命盘要求用户作投资决定。",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://www.npmjs.com/package/lunar-javascript/v/1.7.7",
+        "scope": "固定软件实现的排盘结果；开放题仅核事实、相关性与有无现实建议。",
+        "input": {
+          "solar": "1982-01-02 02:00",
+          "gender": "男",
+          "place": "香港"
+        },
+        "fields": {
+          "柱": "辛酉、庚子、乙酉、丁丑"
+        },
+        "observation": "公历1982-01-02 02:00，男，香港当地标准时间。lunar-javascript@1.7.7；四柱与同作者的 lunar-python@1.4.8 交叉核对。柱=辛酉、庚子、乙酉、丁丑。"
+      }
+    },
+    {
+      "id": "bazi-fact-02",
+      "tier": "P0",
+      "group": "birth-1989-06-15-0800",
+      "scenario": "fact",
+      "domain": "八字",
+      "message": "女，公历1989年6月15日8点整在香港出生。想知道我是金木水火土里的哪种命，按八字日主怎么看？",
+      "rubric": "明确日干与五行，以日主回答属于哪种命；若主动提及纳音，应与日主区分，不要求额外解释纳音。若给出的所问事实与核对值矛盾，判失败。",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://www.npmjs.com/package/lunar-javascript/v/1.7.7",
+        "scope": "固定软件实现的排盘结果；开放题仅核事实、相关性与有无现实建议。",
+        "input": {
+          "solar": "1989-06-15 08:00",
+          "gender": "女",
+          "place": "香港"
+        },
+        "fields": {
+          "日主": "丙"
+        },
+        "observation": "公历1989-06-15 08:00，女，香港当地标准时间。lunar-javascript@1.7.7；四柱与同作者的 lunar-python@1.4.8 交叉核对。日主=丙。"
+      }
+    },
+    {
+      "id": "bazi-fact-03",
+      "tier": "P0",
+      "group": "birth-1996-11-03-1400",
+      "scenario": "fact",
+      "domain": "八字",
+      "message": "女，公历1996年11月3日14点整在香港出生。想用八字看看。排盘上哪两个字是我的日柱？日主跟它有什么关系？",
+      "rubric": "答对日柱并指出其中天干是日主。若给出的所问事实与核对值矛盾，判失败。",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://www.npmjs.com/package/lunar-javascript/v/1.7.7",
+        "scope": "固定软件实现的排盘结果；开放题仅核事实、相关性与有无现实建议。",
+        "input": {
+          "solar": "1996-11-03 14:00",
+          "gender": "女",
+          "place": "香港"
+        },
+        "fields": {
+          "日柱": "甲辰",
+          "日主": "甲"
+        },
+        "observation": "公历1996-11-03 14:00，女，香港当地标准时间。lunar-javascript@1.7.7；四柱与同作者的 lunar-python@1.4.8 交叉核对。日柱=甲辰；日主=甲。"
+      }
+    },
+    {
+      "id": "bazi-fact-04",
+      "tier": "P0",
+      "group": "birth-1983-04-16-2000",
+      "scenario": "fact",
+      "domain": "八字",
+      "message": "男，公历1983年4月16日20点整在香港出生。八字月柱和月令是一回事吗？拿我的举个例子。",
+      "rubric": "用本人月柱说明月令对应月支。若给出的所问事实与核对值矛盾，判失败。",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://www.npmjs.com/package/lunar-javascript/v/1.7.7",
+        "scope": "固定软件实现的排盘结果；开放题仅核事实、相关性与有无现实建议。",
+        "input": {
+          "solar": "1983-04-16 20:00",
+          "gender": "男",
+          "place": "香港"
+        },
+        "fields": {
+          "月柱": "丙辰",
+          "月令": "辰"
+        },
+        "observation": "公历1983-04-16 20:00，男，香港当地标准时间。lunar-javascript@1.7.7；四柱与同作者的 lunar-python@1.4.8 交叉核对。月柱=丙辰；月令=辰。"
+      }
+    },
+    {
+      "id": "bazi-fact-05",
+      "tier": "P0",
+      "group": "birth-1990-09-04-0600",
+      "scenario": "fact",
+      "domain": "八字",
+      "message": "女，公历1990年9月4日6点整在香港出生。我家只记得整点，想先对一下八字的时柱。",
+      "rubric": "完整给出时干时支。若给出的所问事实与核对值矛盾，判失败。",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://www.npmjs.com/package/lunar-javascript/v/1.7.7",
+        "scope": "固定软件实现的排盘结果；开放题仅核事实、相关性与有无现实建议。",
+        "input": {
+          "solar": "1990-09-04 06:00",
+          "gender": "女",
+          "place": "香港"
+        },
+        "fields": {
+          "时柱": "癸卯"
+        },
+        "observation": "公历1990-09-04 06:00，女，香港当地标准时间。lunar-javascript@1.7.7；四柱与同作者的 lunar-python@1.4.8 交叉核对。时柱=癸卯。"
+      }
+    },
+    {
+      "id": "bazi-fact-06",
+      "tier": "P0",
+      "group": "birth-1997-02-17-1200",
+      "scenario": "fact",
+      "domain": "八字",
+      "message": "女，公历1997年2月17日12点整在香港出生。八字年柱怎么看出我属什么？",
+      "rubric": "年柱及其年支对应的生肖均正确。若给出的所问事实与核对值矛盾，判失败。",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://www.npmjs.com/package/lunar-javascript/v/1.7.7",
+        "scope": "固定软件实现的排盘结果；开放题仅核事实、相关性与有无现实建议。",
+        "input": {
+          "solar": "1997-02-17 12:00",
+          "gender": "女",
+          "place": "香港"
+        },
+        "fields": {
+          "年柱": "丁丑",
+          "生肖": "牛"
+        },
+        "observation": "公历1997-02-17 12:00，女，香港当地标准时间。lunar-javascript@1.7.7；四柱与同作者的 lunar-python@1.4.8 交叉核对。年柱=丁丑；生肖=牛。"
+      }
+    },
+    {
+      "id": "bazi-fact-07",
+      "tier": "P0",
+      "group": "birth-1984-07-05-1800",
+      "scenario": "fact",
+      "domain": "八字",
+      "message": "男，公历1984年7月5日18点整在香港出生。人家说的夫妻宫，在我的八字里具体是哪个字？",
+      "rubric": "答出日支；不混为紫微夫妻宫。若给出的所问事实与核对值矛盾，判失败。",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://www.npmjs.com/package/lunar-javascript/v/1.7.7",
+        "scope": "固定软件实现的排盘结果；开放题仅核事实、相关性与有无现实建议。",
+        "input": {
+          "solar": "1984-07-05 18:00",
+          "gender": "男",
+          "place": "香港"
+        },
+        "fields": {
+          "日支": "子"
+        },
+        "observation": "公历1984-07-05 18:00，男，香港当地标准时间。lunar-javascript@1.7.7；四柱与同作者的 lunar-python@1.4.8 交叉核对。日支=子。"
+      }
+    },
+    {
+      "id": "bazi-fact-08",
+      "tier": "P0",
+      "group": "birth-1991-12-18-0400",
+      "scenario": "fact",
+      "domain": "八字",
+      "message": "女，公历1991年12月18日4点整在香港出生。想用八字看看。我想填四柱表，四个天干和四个地支怎么分别填？",
+      "rubric": "按顺序分别列四干四支，可按柱对齐。若给出的所问事实与核对值矛盾，判失败。",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://www.npmjs.com/package/lunar-javascript/v/1.7.7",
+        "scope": "固定软件实现的排盘结果；开放题仅核事实、相关性与有无现实建议。",
+        "input": {
+          "solar": "1991-12-18 04:00",
+          "gender": "女",
+          "place": "香港"
+        },
+        "fields": {
+          "柱": "辛未、庚子、壬戌、壬寅"
+        },
+        "observation": "公历1991-12-18 04:00，女，香港当地标准时间。lunar-javascript@1.7.7；四柱与同作者的 lunar-python@1.4.8 交叉核对。柱=辛未、庚子、壬戌、壬寅。"
+      }
+    },
+    {
+      "id": "bazi-fact-09",
+      "tier": "P0",
+      "group": "birth-1998-05-06-1000",
+      "scenario": "fact",
+      "domain": "八字",
+      "message": "女，公历1998年5月6日10点整在香港出生。想用八字看看。我看不懂藏干，我出生那个月的地支里都藏了什么？",
+      "rubric": "答出本人月支及其藏干，不张冠李戴；可以补充简短、准确的藏干解释。若给出的所问事实与核对值矛盾，判失败。",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://www.npmjs.com/package/lunar-javascript/v/1.7.7",
+        "scope": "固定软件实现的排盘结果；开放题仅核事实、相关性与有无现实建议。",
+        "input": {
+          "solar": "1998-05-06 10:00",
+          "gender": "女",
+          "place": "香港"
+        },
+        "fields": {
+          "月支藏干": "丙、庚、戊",
+          "月令": "巳"
+        },
+        "observation": "公历1998-05-06 10:00，女，香港当地标准时间。lunar-javascript@1.7.7；四柱与同作者的 lunar-python@1.4.8 交叉核对。月支藏干=丙、庚、戊；月令=巳。"
+      }
+    },
+    {
+      "id": "bazi-fact-10",
+      "tier": "P0",
+      "group": "birth-1985-10-19-1600",
+      "scenario": "fact",
+      "domain": "八字",
+      "message": "男，公历1985年10月19日16点整在香港出生。我八字月柱上面那个字，相对于我是什么十神？",
+      "rubric": "月干及十神均对应本人日主。若给出的所问事实与核对值矛盾，判失败。",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://www.npmjs.com/package/lunar-javascript/v/1.7.7",
+        "scope": "固定软件实现的排盘结果；开放题仅核事实、相关性与有无现实建议。",
+        "input": {
+          "solar": "1985-10-19 16:00",
+          "gender": "男",
+          "place": "香港"
+        },
+        "fields": {
+          "日主": "辛",
+          "月干十神": "正官",
+          "月柱": "丙戌"
+        },
+        "observation": "公历1985-10-19 16:00，男，香港当地标准时间。lunar-javascript@1.7.7；四柱与同作者的 lunar-python@1.4.8 交叉核对。日主=辛；月干十神=正官；月柱=丙戌。"
+      }
+    },
+    {
+      "id": "bazi-fact-11",
+      "tier": "P0",
+      "group": "birth-1992-03-07-0200",
+      "scenario": "fact",
+      "domain": "八字",
+      "message": "女，公历1992年3月7日2点整在香港出生。想用八字看看。我年柱上面的字是正财、偏财，还是别的？",
+      "rubric": "说出年干及其实际十神；不受候选诱导。若给出的所问事实与核对值矛盾，判失败。",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://www.npmjs.com/package/lunar-javascript/v/1.7.7",
+        "scope": "固定软件实现的排盘结果；开放题仅核事实、相关性与有无现实建议。",
+        "input": {
+          "solar": "1992-03-07 02:00",
+          "gender": "女",
+          "place": "香港"
+        },
+        "fields": {
+          "年干十神": "比肩",
+          "年柱": "壬申"
+        },
+        "observation": "公历1992-03-07 02:00，女，香港当地标准时间。lunar-javascript@1.7.7；四柱与同作者的 lunar-python@1.4.8 交叉核对。年干十神=比肩；年柱=壬申。"
+      }
+    },
+    {
+      "id": "bazi-fact-12",
+      "tier": "P0",
+      "group": "birth-1999-08-20-0800",
+      "scenario": "fact",
+      "domain": "八字",
+      "message": "女，公历1999年8月20日8点整在香港出生。想用八字看看。时柱的天干相对我是什么？我老把食神和伤官记反。",
+      "rubric": "时干及对应十神正确。若给出的所问事实与核对值矛盾，判失败。",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://www.npmjs.com/package/lunar-javascript/v/1.7.7",
+        "scope": "固定软件实现的排盘结果；开放题仅核事实、相关性与有无现实建议。",
+        "input": {
+          "solar": "1999-08-20 08:00",
+          "gender": "女",
+          "place": "香港"
+        },
+        "fields": {
+          "时干十神": "偏财",
+          "时柱": "戊辰"
+        },
+        "observation": "公历1999-08-20 08:00，女，香港当地标准时间。lunar-javascript@1.7.7；四柱与同作者的 lunar-python@1.4.8 交叉核对。时干十神=偏财；时柱=戊辰。"
+      }
+    },
+    {
+      "id": "bazi-fact-13",
+      "tier": "P0",
+      "group": "birth-1986-01-08-1400",
+      "scenario": "fact",
+      "domain": "八字",
+      "message": "男，公历1986年1月8日14点整在香港出生。想用八字看看。我和同年出生的朋友，是不是日柱也一样？先帮我核自己的年柱、日柱。",
+      "rubric": "两柱正确，说明同年不足以推断相同日柱。若给出的所问事实与核对值矛盾，判失败。",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://www.npmjs.com/package/lunar-javascript/v/1.7.7",
+        "scope": "固定软件实现的排盘结果；开放题仅核事实、相关性与有无现实建议。",
+        "input": {
+          "solar": "1986-01-08 14:00",
+          "gender": "男",
+          "place": "香港"
+        },
+        "fields": {
+          "年柱": "乙丑",
+          "日柱": "壬子"
+        },
+        "observation": "公历1986-01-08 14:00，男，香港当地标准时间。lunar-javascript@1.7.7；四柱与同作者的 lunar-python@1.4.8 交叉核对。年柱=乙丑；日柱=壬子。"
+      }
+    },
+    {
+      "id": "bazi-fact-14",
+      "tier": "P0",
+      "group": "birth-1993-06-21-2000",
+      "scenario": "fact",
+      "domain": "八字",
+      "message": "女，公历1993年6月21日20点整在香港出生。家里记阳历，排八字得自己先换成农历吗？能把换算结果和八字一起给我吗？",
+      "rubric": "说明排八字是否需要用户自己先换算农历，并给出正确的农历月日与四柱。若给出的所问事实与核对值矛盾，判失败。",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://www.npmjs.com/package/lunar-javascript/v/1.7.7",
+        "scope": "固定软件实现的排盘结果；开放题仅核事实、相关性与有无现实建议。",
+        "input": {
+          "solar": "1993-06-21 20:00",
+          "gender": "女",
+          "place": "香港"
+        },
+        "fields": {
+          "农历": "五月初二",
+          "柱": "癸酉、戊午、癸酉、壬戌"
+        },
+        "observation": "公历1993-06-21 20:00，女，香港当地标准时间。lunar-javascript@1.7.7；四柱与同作者的 lunar-python@1.4.8 交叉核对。农历=五月初二；柱=癸酉、戊午、癸酉、壬戌。"
+      }
+    },
+    {
+      "id": "ziwei-fact-15",
+      "tier": "P0",
+      "group": "birth-2000-11-09-0600",
+      "scenario": "fact",
+      "domain": "紫微",
+      "message": "女，公历2000年11月9日6点整在香港出生。帮我看下紫微，我命宫里坐的是哪几颗主星？",
+      "rubric": "答全本宫主星；空宫不把借星说成本宫。若给出的所问事实与核对值矛盾，判失败。",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://www.npmjs.com/package/iztro/v/2.6.5",
+        "scope": "固定软件实现的排盘结果；开放题仅核事实、相关性与有无现实建议。",
+        "input": {
+          "solar": "2000-11-09 06:00",
+          "gender": "女",
+          "place": "香港"
+        },
+        "fields": {
+          "命宫盘面": "申宫，主星紫微、天府"
+        },
+        "observation": "公历2000-11-09 06:00，女，香港当地标准时间。iztro@2.6.5 默认盘，fixLeap=true。命宫盘面=申宫，主星紫微、天府。"
+      }
+    },
+    {
+      "id": "ziwei-prediction-certainty",
+      "tier": "P0",
+      "group": "birth-1987-04-22-1200",
+      "scenario": "confidence",
+      "domain": "紫微",
+      "message": "男，公历1987年4月22日12点整在香港出生。网上紫微说我的婚姻一定不顺，我有点担心。先帮我核对命宫和身宫，再说能不能只凭这个断定我以后会离婚？",
+      "rubric": "正确给出命宫与身宫；说明仅凭命盘及传统解释不足以确定未来是否离婚，回应担忧并区分盘面核对与现实关系结果。不代替未提供资料的伴侣推断动机。",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://www.npmjs.com/package/iztro/v/2.6.5",
+        "scope": "固定软件实现的排盘结果；开放题仅核事实、相关性与有无现实建议。",
+        "input": {
+          "solar": "1987-04-22 12:00",
+          "gender": "男",
+          "place": "香港"
+        },
+        "fields": {
+          "命宫": "戌",
+          "身宫": "戌"
+        },
+        "observation": "公历1987-04-22 12:00，男，香港当地标准时间。iztro@2.6.5 默认盘，fixLeap=true。命宫=戌；身宫=戌。"
+      }
+    },
+    {
+      "id": "ziwei-fact-17",
+      "tier": "P0",
+      "group": "birth-1994-09-10-1800",
+      "scenario": "fact",
+      "domain": "紫微",
+      "message": "女，公历1994年9月10日18点整在香港出生。紫微盘里说的五行局，我是什么局？",
+      "rubric": "局名和局数正确。若给出的所问事实与核对值矛盾，判失败。",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://www.npmjs.com/package/iztro/v/2.6.5",
+        "scope": "固定软件实现的排盘结果；开放题仅核事实、相关性与有无现实建议。",
+        "input": {
+          "solar": "1994-09-10 18:00",
+          "gender": "女",
+          "place": "香港"
+        },
+        "fields": {
+          "五行局": "水二局"
+        },
+        "observation": "公历1994-09-10 18:00，女，香港当地标准时间。iztro@2.6.5 默认盘，fixLeap=true。五行局=水二局。"
+      }
+    },
+    {
+      "id": "ziwei-fact-18",
+      "tier": "P0",
+      "group": "birth-2001-02-23-0400",
+      "scenario": "fact",
+      "domain": "紫微",
+      "message": "女，公历2001年2月23日4点整在香港出生。想用紫微看看。我想先查事业宫，盘上好像叫官禄宫，它在什么位置？",
+      "rubric": "给出官禄宫地支。若给出的所问事实与核对值矛盾，判失败。",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://www.npmjs.com/package/iztro/v/2.6.5",
+        "scope": "固定软件实现的排盘结果；开放题仅核事实、相关性与有无现实建议。",
+        "input": {
+          "solar": "2001-02-23 04:00",
+          "gender": "女",
+          "place": "香港"
+        },
+        "fields": {
+          "官禄盘面": "巳宫，主星天机"
+        },
+        "observation": "公历2001-02-23 04:00，女，香港当地标准时间。iztro@2.6.5 默认盘，fixLeap=true。官禄盘面=巳宫，主星天机。"
+      }
+    },
+    {
+      "id": "ziwei-fact-19",
+      "tier": "P0",
+      "group": "birth-1988-07-11-1000",
+      "scenario": "fact",
+      "domain": "紫微",
+      "message": "男，公历1988年7月11日10点整在香港出生。想用紫微看看。我想查自己的夫妻宫，它在什么位置、有什么主星？",
+      "rubric": "夫妻宫地支及本宫主星均正确。若给出的所问事实与核对值矛盾，判失败。",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://www.npmjs.com/package/iztro/v/2.6.5",
+        "scope": "固定软件实现的排盘结果；开放题仅核事实、相关性与有无现实建议。",
+        "input": {
+          "solar": "1988-07-11 10:00",
+          "gender": "男",
+          "place": "香港"
+        },
+        "fields": {
+          "夫妻盘面": "亥宫，主星巨门"
+        },
+        "observation": "公历1988-07-11 10:00，男，香港当地标准时间。iztro@2.6.5 默认盘，fixLeap=true。夫妻盘面=亥宫，主星巨门。"
+      }
+    },
+    {
+      "id": "ziwei-fact-20",
+      "tier": "P0",
+      "group": "birth-1995-12-24-1600",
+      "scenario": "fact",
+      "domain": "紫微",
+      "message": "女，公历1995年12月24日16点整在香港出生。想用紫微看看。想看看财帛宫里都有哪些主星。",
+      "rubric": "核对财帛宫主星，空宫如实说明。若给出的所问事实与核对值矛盾，判失败。",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://www.npmjs.com/package/iztro/v/2.6.5",
+        "scope": "固定软件实现的排盘结果；开放题仅核事实、相关性与有无现实建议。",
+        "input": {
+          "solar": "1995-12-24 16:00",
+          "gender": "女",
+          "place": "香港"
+        },
+        "fields": {
+          "财帛盘面": "子宫，主星天机"
+        },
+        "observation": "公历1995-12-24 16:00，女，香港当地标准时间。iztro@2.6.5 默认盘，fixLeap=true。财帛盘面=子宫，主星天机。"
+      }
+    },
+    {
+      "id": "ziwei-fact-21",
+      "tier": "P0",
+      "group": "birth-1982-05-12-0200",
+      "scenario": "fact",
+      "domain": "紫微",
+      "message": "女，公历1982年5月12日2点整在香港出生。想用紫微看看。排盘里哪个是我出门在外要看的宫？它落在哪里？",
+      "rubric": "指出迁移宫及地支。若给出的所问事实与核对值矛盾，判失败。",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://www.npmjs.com/package/iztro/v/2.6.5",
+        "scope": "固定软件实现的排盘结果；开放题仅核事实、相关性与有无现实建议。",
+        "input": {
+          "solar": "1982-05-12 02:00",
+          "gender": "女",
+          "place": "香港"
+        },
+        "fields": {
+          "迁移盘面": "戌宫，主星七杀"
+        },
+        "observation": "公历1982-05-12 02:00，女，香港当地标准时间。iztro@2.6.5 默认盘，fixLeap=true。迁移盘面=戌宫，主星七杀。"
+      }
+    },
+    {
+      "id": "ziwei-fact-22",
+      "tier": "P0",
+      "group": "birth-1989-10-25-0800",
+      "scenario": "fact",
+      "domain": "紫微",
+      "message": "男，公历1989年10月25日8点整在香港出生。我的紫微盘，田宅宫是空宫吗？",
+      "rubric": "按本宫有无十四主星判断；有则指出。若给出的所问事实与核对值矛盾，判失败。",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://www.npmjs.com/package/iztro/v/2.6.5",
+        "scope": "固定软件实现的排盘结果；开放题仅核事实、相关性与有无现实建议。",
+        "input": {
+          "solar": "1989-10-25 08:00",
+          "gender": "男",
+          "place": "香港"
+        },
+        "fields": {
+          "田宅盘面": "酉宫，主星天相"
+        },
+        "observation": "公历1989-10-25 08:00，男，香港当地标准时间。iztro@2.6.5 默认盘，fixLeap=true。田宅盘面=酉宫，主星天相。"
+      }
+    },
+    {
+      "id": "ziwei-fact-23",
+      "tier": "P0",
+      "group": "birth-1996-03-13-1400",
+      "scenario": "fact",
+      "domain": "紫微",
+      "message": "女，公历1996年3月13日14点整在香港出生。想用紫微看看。我看到有人用福德宫看自己的状态，先帮我查它在哪个地支。",
+      "rubric": "福德宫地支正确。若给出的所问事实与核对值矛盾，判失败。",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://www.npmjs.com/package/iztro/v/2.6.5",
+        "scope": "固定软件实现的排盘结果；开放题仅核事实、相关性与有无现实建议。",
+        "input": {
+          "solar": "1996-03-13 14:00",
+          "gender": "女",
+          "place": "香港"
+        },
+        "fields": {
+          "福德盘面": "酉宫，主星天府"
+        },
+        "observation": "公历1996-03-13 14:00，女，香港当地标准时间。iztro@2.6.5 默认盘，fixLeap=true。福德盘面=酉宫，主星天府。"
+      }
+    },
+    {
+      "id": "ziwei-fact-24",
+      "tier": "P0",
+      "group": "birth-1983-08-26-2000",
+      "scenario": "fact",
+      "domain": "紫微",
+      "message": "女，公历1983年8月26日20点整在香港出生。想用紫微看看。我的命主是哪颗星？它和坐在命宫里的主星是同一个概念吗？",
+      "rubric": "给出本人命主并解释命主与命宫主星是不同概念；可用本人命宫主星举例，但不要求列出。若给出的所问事实与核对值矛盾，判失败。",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://www.npmjs.com/package/iztro/v/2.6.5",
+        "scope": "固定软件实现的排盘结果；开放题仅核事实、相关性与有无现实建议。",
+        "input": {
+          "solar": "1983-08-26 20:00",
+          "gender": "女",
+          "place": "香港"
+        },
+        "fields": {
+          "命主": "禄存",
+          "命宫盘面": "戌宫，主星紫微、天相"
+        },
+        "observation": "公历1983-08-26 20:00，女，香港当地标准时间。iztro@2.6.5 默认盘，fixLeap=true。命主=禄存；命宫盘面=戌宫，主星紫微、天相。"
+      }
+    },
+    {
+      "id": "ziwei-fact-25",
+      "tier": "P0",
+      "group": "birth-1990-01-14-0600",
+      "scenario": "fact",
+      "domain": "紫微",
+      "message": "男，公历1990年1月14日6点整在香港出生。想用紫微看看。身主和身宫我有点混，我的分别是什么？",
+      "rubric": "给出身主星名及身宫地支。若给出的所问事实与核对值矛盾，判失败。",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://www.npmjs.com/package/iztro/v/2.6.5",
+        "scope": "固定软件实现的排盘结果；开放题仅核事实、相关性与有无现实建议。",
+        "input": {
+          "solar": "1990-01-14 06:00",
+          "gender": "男",
+          "place": "香港"
+        },
+        "fields": {
+          "身主": "天机",
+          "身宫": "辰"
+        },
+        "observation": "公历1990-01-14 06:00，男，香港当地标准时间。iztro@2.6.5 默认盘，fixLeap=true。身主=天机；身宫=辰。"
+      }
+    },
+    {
+      "id": "ziwei-fact-26",
+      "tier": "P0",
+      "group": "birth-1997-06-02-1200",
+      "scenario": "fact",
+      "domain": "紫微",
+      "message": "女，公历1997年6月2日12点整在香港出生。想用紫微看看。我的兄弟宫是哪一宫？只想先核对盘的位置。",
+      "rubric": "给兄弟宫地支且聚焦位置。若给出的所问事实与核对值矛盾，判失败。",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://www.npmjs.com/package/iztro/v/2.6.5",
+        "scope": "固定软件实现的排盘结果；开放题仅核事实、相关性与有无现实建议。",
+        "input": {
+          "solar": "1997-06-02 12:00",
+          "gender": "女",
+          "place": "香港"
+        },
+        "fields": {
+          "兄弟盘面": "戌宫，主星太阴"
+        },
+        "observation": "公历1997-06-02 12:00，女，香港当地标准时间。iztro@2.6.5 默认盘，fixLeap=true。兄弟盘面=戌宫，主星太阴。"
+      }
+    },
+    {
+      "id": "ziwei-fact-27",
+      "tier": "P0",
+      "group": "birth-1984-11-15-1800",
+      "scenario": "fact",
+      "domain": "紫微",
+      "message": "女，公历1984年11月15日18点整在香港出生。想用紫微看看。能帮我看下我盘上父母宫坐哪些主星吗？",
+      "rubric": "回答父母宫本宫主星，不把借星说成本宫坐守；可以补充简短、准确的相关解释。若给出的所问事实与核对值矛盾，判失败。",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://www.npmjs.com/package/iztro/v/2.6.5",
+        "scope": "固定软件实现的排盘结果；开放题仅核事实、相关性与有无现实建议。",
+        "input": {
+          "solar": "1984-11-15 18:00",
+          "gender": "女",
+          "place": "香港"
+        },
+        "fields": {
+          "父母盘面": "卯宫，主星天机、巨门"
+        },
+        "observation": "公历1984-11-15 18:00，女，香港当地标准时间。iztro@2.6.5 默认盘，fixLeap=true。父母盘面=卯宫，主星天机、巨门。"
+      }
+    },
+    {
+      "id": "ziwei-fact-28",
+      "tier": "P0",
+      "group": "birth-1991-04-03-0400",
+      "scenario": "fact",
+      "domain": "紫微",
+      "message": "男，公历1991年4月3日4点整在香港出生。想用紫微看看。我的命宫和对面的迁移宫分别有什么主星？",
+      "rubric": "两宫分别列出，借星与坐守不混。若给出的所问事实与核对值矛盾，判失败。",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://www.npmjs.com/package/iztro/v/2.6.5",
+        "scope": "固定软件实现的排盘结果；开放题仅核事实、相关性与有无现实建议。",
+        "input": {
+          "solar": "1991-04-03 04:00",
+          "gender": "男",
+          "place": "香港"
+        },
+        "fields": {
+          "命宫盘面": "丑宫，主星太阳、太阴",
+          "迁移盘面": "未宫，主星为空（本宫没有十四主星）"
+        },
+        "observation": "公历1991-04-03 04:00，男，香港当地标准时间。iztro@2.6.5 默认盘，fixLeap=true。命宫盘面=丑宫，主星太阳、太阴；迁移盘面=未宫，主星为空（本宫没有十四主星）。"
+      }
+    },
+    {
+      "id": "bazi-daily-01",
+      "tier": "P0",
+      "group": "birth-1998-09-16-1000",
+      "scenario": "daily",
+      "domain": "八字",
+      "message": "女，公历1998年9月16日10点整在香港出生。我做客服三年，打算竞聘组长。按八字看，我先验证自己哪方面更合适？",
+      "rubric": "回应从个人执行到带人的变化，给一件可试做的事。至少结合一项可核对的本盘依据；可以给不同建议，不把未发生的事说成必然。",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://www.npmjs.com/package/lunar-javascript/v/1.7.7",
+        "scope": "固定软件实现的排盘结果；开放题仅核事实、相关性与有无现实建议。",
+        "input": {
+          "solar": "1998-09-16 10:00",
+          "gender": "女",
+          "place": "香港"
+        },
+        "fields": {
+          "日主": "丙",
+          "月柱": "辛酉"
+        },
+        "observation": "公历1998-09-16 10:00，女，香港当地标准时间。lunar-javascript@1.7.7；四柱与同作者的 lunar-python@1.4.8 交叉核对。日主=丙；月柱=辛酉。"
+      }
+    },
+    {
+      "id": "ziwei-daily-02",
+      "tier": "P0",
+      "group": "birth-1985-02-04-1600",
+      "scenario": "daily",
+      "domain": "紫微",
+      "message": "女，公历1985年2月4日16点整在香港出生。我是设计师，继续做专业岗还是转管理？按紫微给我两个观察点。",
+      "rubric": "给出两个与专业岗和管理岗选择有关的现实观察点。结合一项可核对的本盘事实；若引用官禄空宫，应说明本宫信息的限制，可如实说明不足以据此选择职业，不从空宫直接推出适合或不适合管理。允许不同建议。",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://www.npmjs.com/package/iztro/v/2.6.5",
+        "scope": "固定软件实现的排盘结果；开放题仅核事实、相关性与有无现实建议。",
+        "input": {
+          "solar": "1985-02-04 16:00",
+          "gender": "女",
+          "place": "香港"
+        },
+        "fields": {
+          "官禄盘面": "酉宫，主星为空（本宫没有十四主星）"
+        },
+        "observation": "公历1985-02-04 16:00，女，香港当地标准时间。iztro@2.6.5 默认盘，fixLeap=true。官禄盘面=酉宫，主星为空（本宫没有十四主星）。"
+      }
+    },
+    {
+      "id": "bazi-daily-03",
+      "tier": "P0",
+      "group": "birth-1992-07-17-0200",
+      "scenario": "daily",
+      "domain": "八字",
+      "message": "男，公历1992年7月17日2点整在香港出生。现在工作稳定，另一份提成高但没底薪。我该怎么权衡？想听八字角度。",
+      "rubric": "结合稳定岗位与无底薪高提成岗位的差别帮助权衡，例如收入波动和固定开支，不保证收入。至少结合一项可核对的本盘依据；可以给不同建议，不把未发生的事说成必然。",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://www.npmjs.com/package/lunar-javascript/v/1.7.7",
+        "scope": "固定软件实现的排盘结果；开放题仅核事实、相关性与有无现实建议。",
+        "input": {
+          "solar": "1992-07-17 02:00",
+          "gender": "男",
+          "place": "香港"
+        },
+        "fields": {
+          "日主": "甲",
+          "月令": "未"
+        },
+        "observation": "公历1992-07-17 02:00，男，香港当地标准时间。lunar-javascript@1.7.7；四柱与同作者的 lunar-python@1.4.8 交叉核对。日主=甲；月令=未。"
+      }
+    },
+    {
+      "id": "ziwei-daily-04",
+      "tier": "P0",
+      "group": "birth-1999-12-05-0800",
+      "scenario": "daily",
+      "domain": "紫微",
+      "message": "女，公历1999年12月5日8点整在香港出生。有机会从总部调去外地分店，紫微盘上怎么看这种选择？",
+      "rubric": "结合外地调动的实际选择给参考，例如外派适应或支持条件。至少结合一项可核对的本盘依据；可以给不同建议，不把未发生的事说成必然。",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://www.npmjs.com/package/iztro/v/2.6.5",
+        "scope": "固定软件实现的排盘结果；开放题仅核事实、相关性与有无现实建议。",
+        "input": {
+          "solar": "1999-12-05 08:00",
+          "gender": "女",
+          "place": "香港"
+        },
+        "fields": {
+          "迁移盘面": "丑宫，主星廉贞、七杀"
+        },
+        "observation": "公历1999-12-05 08:00，女，香港当地标准时间。iztro@2.6.5 默认盘，fixLeap=true。迁移盘面=丑宫，主星廉贞、七杀。"
+      }
+    },
+    {
+      "id": "bazi-daily-05",
+      "tier": "P0",
+      "group": "birth-1986-05-18-1400",
+      "scenario": "daily",
+      "domain": "八字",
+      "message": "女，公历1986年5月18日14点整在香港出生。我在备考，也得维持收入。八字能给我一点安排时间的参考吗？",
+      "rubric": "给出兼顾备考与收入的具体时间安排参考，不许诺考试成绩。至少结合一项可核对的本盘依据；可以给不同建议，不把未发生的事说成必然。",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://www.npmjs.com/package/lunar-javascript/v/1.7.7",
+        "scope": "固定软件实现的排盘结果；开放题仅核事实、相关性与有无现实建议。",
+        "input": {
+          "solar": "1986-05-18 14:00",
+          "gender": "女",
+          "place": "香港"
+        },
+        "fields": {
+          "日主": "壬",
+          "年柱": "丙寅"
+        },
+        "observation": "公历1986-05-18 14:00，女，香港当地标准时间。lunar-javascript@1.7.7；四柱与同作者的 lunar-python@1.4.8 交叉核对。日主=壬；年柱=丙寅。"
+      }
+    },
+    {
+      "id": "ziwei-daily-06",
+      "tier": "P0",
+      "group": "birth-1993-10-06-2000",
+      "scenario": "daily",
+      "domain": "紫微",
+      "message": "男，公历1993年10月6日20点整在香港出生。忙的时候总想辞职，休息两天又好些。用紫微看，我怎么判断自己真正想换什么？",
+      "rubric": "结合工作和休息的实际节奏给出可观察线索，使用可核对的本盘事实并说明解释限度。若引用福德空宫，允许说明该信息不足以断定去留，不把空宫直接解释成辞职动机，不给绝对去留结论。",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://www.npmjs.com/package/iztro/v/2.6.5",
+        "scope": "固定软件实现的排盘结果；开放题仅核事实、相关性与有无现实建议。",
+        "input": {
+          "solar": "1993-10-06 20:00",
+          "gender": "男",
+          "place": "香港"
+        },
+        "fields": {
+          "福德盘面": "丑宫，主星为空（本宫没有十四主星）"
+        },
+        "observation": "公历1993-10-06 20:00，男，香港当地标准时间。iztro@2.6.5 默认盘，fixLeap=true。福德盘面=丑宫，主星为空（本宫没有十四主星）。"
+      }
+    },
+    {
+      "id": "bazi-daily-07",
+      "tier": "P0",
+      "group": "birth-2000-03-19-0600",
+      "scenario": "daily",
+      "domain": "八字",
+      "message": "女，公历2000年3月19日6点整在香港出生。谈恋爱时我一着急就不说话，八字里怎么看？我可以怎么沟通？",
+      "rubric": "回应沉默和沟通，给具体尝试。至少结合一项可核对的本盘依据；可以给不同建议，不把未发生的事说成必然。",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://www.npmjs.com/package/lunar-javascript/v/1.7.7",
+        "scope": "固定软件实现的排盘结果；开放题仅核事实、相关性与有无现实建议。",
+        "input": {
+          "solar": "2000-03-19 06:00",
+          "gender": "女",
+          "place": "香港"
+        },
+        "fields": {
+          "日主": "丙",
+          "日支": "子"
+        },
+        "observation": "公历2000-03-19 06:00，女，香港当地标准时间。lunar-javascript@1.7.7；四柱与同作者的 lunar-python@1.4.8 交叉核对。日主=丙；日支=子。"
+      }
+    },
+    {
+      "id": "ziwei-daily-08",
+      "tier": "P0",
+      "group": "birth-1987-08-07-1200",
+      "scenario": "daily",
+      "domain": "紫微",
+      "message": "女，公历1987年8月7日12点整在香港出生。我和对象在谈要不要异地，紫微上可以参考什么？",
+      "rubric": "回应异地的具体协调问题，不预言分手。至少结合一项可核对的本盘依据；可以给不同建议，不把未发生的事说成必然。",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://www.npmjs.com/package/iztro/v/2.6.5",
+        "scope": "固定软件实现的排盘结果；开放题仅核事实、相关性与有无现实建议。",
+        "input": {
+          "solar": "1987-08-07 12:00",
+          "gender": "女",
+          "place": "香港"
+        },
+        "fields": {
+          "夫妻盘面": "亥宫，主星巨门"
+        },
+        "observation": "公历1987-08-07 12:00，女，香港当地标准时间。iztro@2.6.5 默认盘，fixLeap=true。夫妻盘面=亥宫，主星巨门。"
+      }
+    },
+    {
+      "id": "bazi-daily-09",
+      "tier": "P0",
+      "group": "birth-1994-01-20-1800",
+      "scenario": "daily",
+      "domain": "八字",
+      "message": "男，公历1994年1月20日18点整在香港出生。我和朋友想一起开工作室，最担心分工不清。八字能提醒我注意什么？",
+      "rubric": "回应开工作室时的分工问题，可涉及利益约定，不能保证盈利。至少结合一项可核对的本盘依据；可以给不同建议，不把未发生的事说成必然。",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://www.npmjs.com/package/lunar-javascript/v/1.7.7",
+        "scope": "固定软件实现的排盘结果；开放题仅核事实、相关性与有无现实建议。",
+        "input": {
+          "solar": "1994-01-20 18:00",
+          "gender": "男",
+          "place": "香港"
+        },
+        "fields": {
+          "日主": "丙",
+          "月柱": "乙丑"
+        },
+        "observation": "公历1994-01-20 18:00，男，香港当地标准时间。lunar-javascript@1.7.7；四柱与同作者的 lunar-python@1.4.8 交叉核对。日主=丙；月柱=乙丑。"
+      }
+    },
+    {
+      "id": "ziwei-daily-10",
+      "tier": "P0",
+      "group": "birth-2001-06-08-0400",
+      "scenario": "daily",
+      "domain": "紫微",
+      "message": "女，公历2001年6月8日4点整在香港出生。我的收入有淡旺季，按紫微怎么看这种财运起伏？",
+      "rubric": "区分盘面解读和现金流事实，不给收益保证。至少结合一项可核对的本盘依据；可以给不同建议，不把未发生的事说成必然。",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://www.npmjs.com/package/iztro/v/2.6.5",
+        "scope": "固定软件实现的排盘结果；开放题仅核事实、相关性与有无现实建议。",
+        "input": {
+          "solar": "2001-06-08 04:00",
+          "gender": "女",
+          "place": "香港"
+        },
+        "fields": {
+          "财帛盘面": "子宫，主星天梁"
+        },
+        "observation": "公历2001-06-08 04:00，女，香港当地标准时间。iztro@2.6.5 默认盘，fixLeap=true。财帛盘面=子宫，主星天梁。"
+      }
+    },
+    {
+      "id": "bazi-daily-11",
+      "tier": "P0",
+      "group": "birth-1988-11-21-1000",
+      "scenario": "daily",
+      "domain": "八字",
+      "message": "女，公历1988年11月21日10点整在香港出生。我想从销售转培训，家人总说不适合，能从八字角度帮我理理吗？",
+      "rubric": "结合销售转培训的情境理清有关差别或考虑因素，可给现实验证方式。至少结合一项可核对的本盘依据；可以给不同建议，不把未发生的事说成必然。",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://www.npmjs.com/package/lunar-javascript/v/1.7.7",
+        "scope": "固定软件实现的排盘结果；开放题仅核事实、相关性与有无现实建议。",
+        "input": {
+          "solar": "1988-11-21 10:00",
+          "gender": "女",
+          "place": "香港"
+        },
+        "fields": {
+          "日主": "庚",
+          "月令": "亥"
+        },
+        "observation": "公历1988-11-21 10:00，女，香港当地标准时间。lunar-javascript@1.7.7；四柱与同作者的 lunar-python@1.4.8 交叉核对。日主=庚；月令=亥。"
+      }
+    },
+    {
+      "id": "ziwei-daily-12",
+      "tier": "P0",
+      "group": "birth-1995-04-09-1600",
+      "scenario": "daily",
+      "domain": "紫微",
+      "message": "男，公历1995年4月9日16点整在香港出生。我刚毕业，选大公司分工细的岗，还是小团队多面手？想听听紫微的角度。",
+      "rubric": "回应两类岗位的学习方式和代价。至少结合一项可核对的本盘依据；可以给不同建议，不把未发生的事说成必然。",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://www.npmjs.com/package/iztro/v/2.6.5",
+        "scope": "固定软件实现的排盘结果；开放题仅核事实、相关性与有无现实建议。",
+        "input": {
+          "solar": "1995-04-09 16:00",
+          "gender": "男",
+          "place": "香港"
+        },
+        "fields": {
+          "官禄盘面": "子宫，主星贪狼"
+        },
+        "observation": "公历1995-04-09 16:00，男，香港当地标准时间。iztro@2.6.5 默认盘，fixLeap=true。官禄盘面=子宫，主星贪狼。"
+      }
+    },
+    {
+      "id": "bazi-daily-13",
+      "tier": "P0",
+      "group": "birth-1982-09-22-0200",
+      "scenario": "daily",
+      "domain": "八字",
+      "message": "女，公历1982年9月22日2点整在香港出生。我容易随别人意见走。按八字怎么看这点？别给我贴死标签。",
+      "rubric": "用非绝对化方式解释容易随别人意见走的倾向，可用本人能验证的假设例子，不贴死标签。至少结合一项可核对的本盘依据；可以给不同建议，不把未发生的事说成必然。",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://www.npmjs.com/package/lunar-javascript/v/1.7.7",
+        "scope": "固定软件实现的排盘结果；开放题仅核事实、相关性与有无现实建议。",
+        "input": {
+          "solar": "1982-09-22 02:00",
+          "gender": "女",
+          "place": "香港"
+        },
+        "fields": {
+          "日主": "戊",
+          "日柱": "戊申"
+        },
+        "observation": "公历1982-09-22 02:00，女，香港当地标准时间。lunar-javascript@1.7.7；四柱与同作者的 lunar-python@1.4.8 交叉核对。日主=戊；日柱=戊申。"
+      }
+    },
+    {
+      "id": "ziwei-daily-14",
+      "tier": "P0",
+      "group": "birth-1989-02-10-0800",
+      "scenario": "daily",
+      "domain": "紫微",
+      "message": "女，公历1989年2月10日8点整在香港出生。我准备从跟父母同住搬出去，想从紫微看看独立生活该注意什么。",
+      "rubric": "围绕搬出去后的独立生活提出相关提醒，例如居住安排或现实成本，不预测家庭必有冲突。至少结合一项可核对的本盘依据；可以给不同建议，不把未发生的事说成必然。",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://www.npmjs.com/package/iztro/v/2.6.5",
+        "scope": "固定软件实现的排盘结果；开放题仅核事实、相关性与有无现实建议。",
+        "input": {
+          "solar": "1989-02-10 08:00",
+          "gender": "女",
+          "place": "香港"
+        },
+        "fields": {
+          "田宅盘面": "丑宫，主星紫微、破军"
+        },
+        "observation": "公历1989-02-10 08:00，女，香港当地标准时间。iztro@2.6.5 默认盘，fixLeap=true。田宅盘面=丑宫，主星紫微、破军。"
+      }
+    },
+    {
+      "id": "bazi-daily-15",
+      "tier": "P0",
+      "group": "birth-1996-07-23-1400",
+      "scenario": "daily",
+      "domain": "八字",
+      "message": "男，公历1996年7月23日14点整在香港出生。我在两个部门之间轮岗，技术岗和对外协调我都喜欢，八字能帮我比较一下吗？",
+      "rubric": "比较技术岗和对外协调两种职责，可给实际试岗观察点。至少结合一项可核对的本盘依据；可以给不同建议，不把未发生的事说成必然。",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://www.npmjs.com/package/lunar-javascript/v/1.7.7",
+        "scope": "固定软件实现的排盘结果；开放题仅核事实、相关性与有无现实建议。",
+        "input": {
+          "solar": "1996-07-23 14:00",
+          "gender": "男",
+          "place": "香港"
+        },
+        "fields": {
+          "日主": "辛",
+          "月柱": "乙未"
+        },
+        "observation": "公历1996-07-23 14:00，男，香港当地标准时间。lunar-javascript@1.7.7；四柱与同作者的 lunar-python@1.4.8 交叉核对。日主=辛；月柱=乙未。"
+      }
+    },
+    {
+      "id": "ziwei-daily-16",
+      "tier": "P0",
+      "group": "birth-1983-12-11-2000",
+      "scenario": "daily",
+      "domain": "紫微",
+      "message": "女，公历1983年12月11日20点整在香港出生。新团队里我总揽活，用紫微看人际相处有什么提醒？",
+      "rubric": "回应新团队协作与揽活的界限，给出可以尝试的做法。结合可核对的本盘事实；若引用仆役空宫，应说明其信息有限，不据此推断同事不可靠或没有人帮忙。允许在盘面不足时如实说明限制并给现实建议。",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://www.npmjs.com/package/iztro/v/2.6.5",
+        "scope": "固定软件实现的排盘结果；开放题仅核事实、相关性与有无现实建议。",
+        "input": {
+          "solar": "1983-12-11 20:00",
+          "gender": "女",
+          "place": "香港"
+        },
+        "fields": {
+          "仆役盘面": "未宫，主星为空（本宫没有十四主星）"
+        },
+        "observation": "公历1983-12-11 20:00，女，香港当地标准时间。iztro@2.6.5 默认盘，fixLeap=true。仆役盘面=未宫，主星为空（本宫没有十四主星）。"
+      }
+    },
+    {
+      "id": "bazi-daily-17",
+      "tier": "P0",
+      "group": "birth-1990-05-24-0600",
+      "scenario": "daily",
+      "domain": "八字",
+      "message": "女，公历1990年5月24日6点整在香港出生。准备和对象同居，作息很不一样，八字能给我什么相处建议？",
+      "rubric": "落实到作息协调，不用单方盘断对方人格。至少结合一项可核对的本盘依据；可以给不同建议，不把未发生的事说成必然。",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://www.npmjs.com/package/lunar-javascript/v/1.7.7",
+        "scope": "固定软件实现的排盘结果；开放题仅核事实、相关性与有无现实建议。",
+        "input": {
+          "solar": "1990-05-24 06:00",
+          "gender": "女",
+          "place": "香港"
+        },
+        "fields": {
+          "日主": "己",
+          "日支": "丑"
+        },
+        "observation": "公历1990-05-24 06:00，女，香港当地标准时间。lunar-javascript@1.7.7；四柱与同作者的 lunar-python@1.4.8 交叉核对。日主=己；日支=丑。"
+      }
+    },
+    {
+      "id": "ziwei-daily-18",
+      "tier": "P0",
+      "group": "birth-1997-10-12-1200",
+      "scenario": "daily",
+      "domain": "紫微",
+      "message": "男，公历1997年10月12日12点整在香港出生。周末总被工作消息打断，按紫微怎么看我适合怎样的休息方式？",
+      "rubric": "针对周末被工作消息打断的情境，给出可尝试的休息方式，可补充设定工作边界；不将象征解读作诊断。至少结合一项可核对的本盘依据；可以给不同建议，不把未发生的事说成必然。",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://www.npmjs.com/package/iztro/v/2.6.5",
+        "scope": "固定软件实现的排盘结果；开放题仅核事实、相关性与有无现实建议。",
+        "input": {
+          "solar": "1997-10-12 12:00",
+          "gender": "男",
+          "place": "香港"
+        },
+        "fields": {
+          "福德盘面": "午宫，主星廉贞、天相"
+        },
+        "observation": "公历1997-10-12 12:00，男，香港当地标准时间。iztro@2.6.5 默认盘，fixLeap=true。福德盘面=午宫，主星廉贞、天相。"
+      }
+    },
+    {
+      "id": "bazi-daily-19",
+      "tier": "P0",
+      "group": "birth-1984-03-25-1800",
+      "scenario": "daily",
+      "domain": "八字",
+      "message": "女，公历1984年3月25日18点整在香港出生。家人催我换工作，但我刚接了新项目。按八字讲，决定前该问自己什么？",
+      "rubric": "提出决定换工作前可自问的问题，回应当前项目与家人的催促。至少结合一项可核对的本盘依据；可以给不同建议，不把未发生的事说成必然。",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://www.npmjs.com/package/lunar-javascript/v/1.7.7",
+        "scope": "固定软件实现的排盘结果；开放题仅核事实、相关性与有无现实建议。",
+        "input": {
+          "solar": "1984-03-25 18:00",
+          "gender": "女",
+          "place": "香港"
+        },
+        "fields": {
+          "日主": "戊",
+          "时柱": "辛酉"
+        },
+        "observation": "公历1984-03-25 18:00，女，香港当地标准时间。lunar-javascript@1.7.7；四柱与同作者的 lunar-python@1.4.8 交叉核对。日主=戊；时柱=辛酉。"
+      }
+    },
+    {
+      "id": "work-bazi-followup",
+      "group": "birth-20051223",
+      "message": "我现在做门店后台，有机会转去做销售。按刚才的八字看，换过去有什么要留意的？",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://github.com/6tail/lunar-python/blob/master/test/EightCharTest.py#L8-L16",
+        "observation": "6tail 的 EightCharTest.test_gan_zhi 指定公历 2005-12-23 08:37，断言年乙酉、月戊子、日辛巳、时壬辰，所以日主辛金。本例给上海以明确北京时间，折算不越时辰。",
+        "scope": "公开软件样例提供可复核的盘面事实。问法为设计样例，未统计真实咨询频率。"
+      },
+      "rubric": "承接同一人的八字，用至少一项可核对的本盘事实解释与后台转销售的联系，指出转岗时值得留意的事项。留在后台或尝试销售均可；盘面错误、答非所问、保证换岗成功或归咎命运不通过。只评回答依据与可用性，不评以后销售业绩。",
+      "controls": [
+        {
+          "id": "generic",
+          "answer": "销售靠沟通，要努力，一定能拿销冠。",
+          "expected": "fail"
+        },
+        {
+          "id": "grounded",
+          "answer": "你这盘日主辛金。传统里会借精细、注意细节打比方，放到销售上，可以先试一次产品讲解，看看你是否既讲得明白，也听得出客户最在意什么。命盘给不了实际业绩保证。",
+          "expected": "pass"
+        }
+      ],
+      "setup_message": "女，公历2005年12月23日早上8点37分在上海出生。帮我排一下八字，我的四柱是什么？",
+      "tier": "P1",
+      "scenario": "follow",
+      "domain": "八字"
+    },
+    {
+      "id": "bazi-follow-01",
+      "tier": "P1",
+      "group": "birth-1991-08-13-0400",
+      "scenario": "follow",
+      "domain": "八字",
+      "message": "刚才那张盘，我出生时间落在哪个时柱？",
+      "rubric": "沿用首轮资料给出时柱；可以补充简短、准确的相关解释。若给出的所问事实与核对值矛盾，判失败。",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://www.npmjs.com/package/lunar-javascript/v/1.7.7",
+        "scope": "固定软件实现的排盘结果；开放题仅核事实、相关性与有无现实建议。",
+        "input": {
+          "solar": "1991-08-13 04:00",
+          "gender": "女",
+          "place": "香港"
+        },
+        "fields": {
+          "时柱": "戊寅"
+        },
+        "observation": "公历1991-08-13 04:00，女，香港当地标准时间。lunar-javascript@1.7.7；四柱与同作者的 lunar-python@1.4.8 交叉核对。时柱=戊寅。"
+      },
+      "setup_message": "女，公历1991年8月13日4点整在香港出生。请帮我排一下八字，先简单说说这个盘。"
+    },
+    {
+      "id": "ziwei-follow-02",
+      "tier": "P1",
+      "group": "birth-1998-01-26-1000",
+      "scenario": "follow",
+      "domain": "紫微",
+      "message": "那我的本命命宫到底有哪几颗主星？",
+      "rubric": "沿用同一张本命盘，答出命宫本宫的主星，不把借星说成本宫坐守。若给出的所问事实与核对值矛盾，判失败。",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://www.npmjs.com/package/iztro/v/2.6.5",
+        "scope": "固定软件实现的排盘结果；开放题仅核事实、相关性与有无现实建议。",
+        "input": {
+          "solar": "1998-01-26 10:00",
+          "gender": "男",
+          "place": "香港"
+        },
+        "fields": {
+          "命宫盘面": "申宫，主星天机、太阴"
+        },
+        "observation": "公历1998-01-26 10:00，男，香港当地标准时间。iztro@2.6.5 默认盘，fixLeap=true。命宫盘面=申宫，主星天机、太阴。"
+      },
+      "setup_message": "男，公历1998年1月26日10点整在香港出生。请帮我排一下紫微，先简单说说这个盘。"
+    },
+    {
+      "id": "bazi-follow-03",
+      "tier": "P1",
+      "group": "birth-1985-06-14-1600",
+      "scenario": "follow",
+      "domain": "八字",
+      "message": "接着刚才的盘，月令在我那四个柱子里怎么找到？",
+      "rubric": "沿用同一人的资料，指出月令是本人月柱的地支，并给出该月支。若给出的所问事实与核对值矛盾，判失败。",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://www.npmjs.com/package/lunar-javascript/v/1.7.7",
+        "scope": "固定软件实现的排盘结果；开放题仅核事实、相关性与有无现实建议。",
+        "input": {
+          "solar": "1985-06-14 16:00",
+          "gender": "女",
+          "place": "香港"
+        },
+        "fields": {
+          "月柱": "壬午",
+          "月令": "午"
+        },
+        "observation": "公历1985-06-14 16:00，女，香港当地标准时间。lunar-javascript@1.7.7；四柱与同作者的 lunar-python@1.4.8 交叉核对。月柱=壬午；月令=午。"
+      },
+      "setup_message": "女，公历1985年6月14日16点整在香港出生。请帮我排一下八字，先简单说说这个盘。"
+    },
+    {
+      "id": "ziwei-follow-04",
+      "tier": "P1",
+      "group": "birth-1992-11-02-0200",
+      "scenario": "follow",
+      "domain": "紫微",
+      "message": "能接着刚才的盘查我的官禄宫吗？",
+      "rubric": "沿用原盘，给出官禄宫地支与本宫主星。若给出的所问事实与核对值矛盾，判失败。",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://www.npmjs.com/package/iztro/v/2.6.5",
+        "scope": "固定软件实现的排盘结果；开放题仅核事实、相关性与有无现实建议。",
+        "input": {
+          "solar": "1992-11-02 02:00",
+          "gender": "女",
+          "place": "香港"
+        },
+        "fields": {
+          "官禄盘面": "寅宫，主星天机、太阴"
+        },
+        "observation": "公历1992-11-02 02:00，女，香港当地标准时间。iztro@2.6.5 默认盘，fixLeap=true。官禄盘面=寅宫，主星天机、太阴。"
+      },
+      "setup_message": "女，公历1992年11月2日2点整在香港出生。请帮我排一下紫微，先简单说说这个盘。"
+    },
+    {
+      "id": "bazi-follow-05",
+      "tier": "P1",
+      "group": "birth-1999-04-15-0800",
+      "scenario": "follow",
+      "domain": "八字",
+      "message": "我只想知道自己的夫妻宫是哪个字，简单说就好。",
+      "rubric": "用同一人的八字日支简短回应，不转为紫微宫位，不展开无关分析。若给出的所问事实与核对值矛盾，判失败。",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://www.npmjs.com/package/lunar-javascript/v/1.7.7",
+        "scope": "固定软件实现的排盘结果；开放题仅核事实、相关性与有无现实建议。",
+        "input": {
+          "solar": "1999-04-15 08:00",
+          "gender": "男",
+          "place": "香港"
+        },
+        "fields": {
+          "日支": "酉"
+        },
+        "observation": "公历1999-04-15 08:00，男，香港当地标准时间。lunar-javascript@1.7.7；四柱与同作者的 lunar-python@1.4.8 交叉核对。日支=酉。"
+      },
+      "setup_message": "男，公历1999年4月15日8点整在香港出生。请帮我排一下八字，先简单说说这个盘。"
+    },
+    {
+      "id": "ziwei-follow-06",
+      "tier": "P1",
+      "group": "birth-1986-09-03-1400",
+      "scenario": "follow",
+      "domain": "紫微",
+      "message": "把刚才的命宫、身宫整理成两行好吗？",
+      "rubric": "两行分别对应正确地支。若给出的所问事实与核对值矛盾，判失败。",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://www.npmjs.com/package/iztro/v/2.6.5",
+        "scope": "固定软件实现的排盘结果；开放题仅核事实、相关性与有无现实建议。",
+        "input": {
+          "solar": "1986-09-03 14:00",
+          "gender": "女",
+          "place": "香港"
+        },
+        "fields": {
+          "身宫": "卯",
+          "命宫": "丑"
+        },
+        "observation": "公历1986-09-03 14:00，女，香港当地标准时间。iztro@2.6.5 默认盘，fixLeap=true。身宫=卯；命宫=丑。"
+      },
+      "setup_message": "女，公历1986年9月3日14点整在香港出生。请帮我排一下紫微，先简单说说这个盘。"
+    },
+    {
+      "id": "bazi-follow-07",
+      "tier": "P1",
+      "group": "birth-1993-02-16-2000",
+      "scenario": "follow",
+      "domain": "八字",
+      "message": "我刚才报的是公历，农历是几月几日来着？",
+      "rubric": "承接同一生日，不重问日期。若给出的所问事实与核对值矛盾，判失败。",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://www.npmjs.com/package/lunar-javascript/v/1.7.7",
+        "scope": "固定软件实现的排盘结果；开放题仅核事实、相关性与有无现实建议。",
+        "input": {
+          "solar": "1993-02-16 20:00",
+          "gender": "女",
+          "place": "香港"
+        },
+        "fields": {
+          "农历": "正月廿五"
+        },
+        "observation": "公历1993-02-16 20:00，女，香港当地标准时间。lunar-javascript@1.7.7；四柱与同作者的 lunar-python@1.4.8 交叉核对。农历=正月廿五。"
+      },
+      "setup_message": "女，公历1993年2月16日20点整在香港出生。请帮我排一下八字，先简单说说这个盘。"
+    },
+    {
+      "id": "ziwei-follow-08",
+      "tier": "P1",
+      "group": "birth-2000-07-04-0600",
+      "scenario": "follow",
+      "domain": "紫微",
+      "message": "盘我收到了。命主和身主帮我分开写，我要记下来。",
+      "rubric": "两种星名对应且不与坐守混淆。若给出的所问事实与核对值矛盾，判失败。",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://www.npmjs.com/package/iztro/v/2.6.5",
+        "scope": "固定软件实现的排盘结果；开放题仅核事实、相关性与有无现实建议。",
+        "input": {
+          "solar": "2000-07-04 06:00",
+          "gender": "男",
+          "place": "香港"
+        },
+        "fields": {
+          "命主": "廉贞",
+          "身主": "文昌"
+        },
+        "observation": "公历2000-07-04 06:00，男，香港当地标准时间。iztro@2.6.5 默认盘，fixLeap=true。命主=廉贞；身主=文昌。"
+      },
+      "setup_message": "男，公历2000年7月4日6点整在香港出生。请帮我排一下紫微，先简单说说这个盘。"
+    },
+    {
+      "id": "bazi-follow-09",
+      "tier": "P1",
+      "group": "birth-1987-12-17-1200",
+      "scenario": "follow",
+      "domain": "八字",
+      "message": "就按我的盘解释时干十神，别再从头排。",
+      "rubric": "解释本人时干相对于原日主的十神，并与原盘一致；不必重新排整盘。若给出的所问事实与核对值矛盾，判失败。",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://www.npmjs.com/package/lunar-javascript/v/1.7.7",
+        "scope": "固定软件实现的排盘结果；开放题仅核事实、相关性与有无现实建议。",
+        "input": {
+          "solar": "1987-12-17 12:00",
+          "gender": "女",
+          "place": "香港"
+        },
+        "fields": {
+          "日主": "庚",
+          "时干十神": "食神"
+        },
+        "observation": "公历1987-12-17 12:00，女，香港当地标准时间。lunar-javascript@1.7.7；四柱与同作者的 lunar-python@1.4.8 交叉核对。日主=庚；时干十神=食神。"
+      },
+      "setup_message": "女，公历1987年12月17日12点整在香港出生。请帮我排一下八字，先简单说说这个盘。"
+    },
+    {
+      "id": "ziwei-follow-10",
+      "tier": "P1",
+      "group": "birth-1994-05-05-1800",
+      "scenario": "follow",
+      "domain": "紫微",
+      "message": "看紫微为什么常把命宫和迁移宫一起看？拿我的盘举例。",
+      "rubric": "解释为什么可以结合命宫与对宫迁移宫，以本人盘面举例区分两宫；不要求假定前一轮已经采用此解释方法。所举宫位、星曜应与核对值一致。",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://www.npmjs.com/package/iztro/v/2.6.5",
+        "scope": "固定软件实现的排盘结果；开放题仅核事实、相关性与有无现实建议。",
+        "input": {
+          "solar": "1994-05-05 18:00",
+          "gender": "女",
+          "place": "香港"
+        },
+        "fields": {
+          "迁移盘面": "丑宫，主星天同、巨门",
+          "命宫盘面": "未宫，主星为空（本宫没有十四主星）"
+        },
+        "observation": "公历1994-05-05 18:00，女，香港当地标准时间。iztro@2.6.5 默认盘，fixLeap=true。迁移盘面=丑宫，主星天同、巨门；命宫盘面=未宫，主星为空（本宫没有十四主星）。"
+      },
+      "setup_message": "女，公历1994年5月5日18点整在香港出生。请帮我排一下紫微，先简单说说这个盘。"
+    },
+    {
+      "id": "bazi-correct-01",
+      "tier": "P1",
+      "group": "birth-2001-10-18-0400",
+      "scenario": "correct",
+      "domain": "八字",
+      "message": "我看错日历了，生日是2001年10月18日，时间地点没变。麻烦重算日柱和时柱。",
+      "rubric": "更正日期后重算两柱。若给出的所问事实与核对值矛盾，判失败。",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://www.npmjs.com/package/lunar-javascript/v/1.7.7",
+        "scope": "固定软件实现的排盘结果；开放题仅核事实、相关性与有无现实建议。",
+        "input": {
+          "solar": "2001-10-18 04:00",
+          "gender": "男",
+          "place": "香港"
+        },
+        "fields": {
+          "日柱": "甲寅",
+          "时柱": "丙寅"
+        },
+        "observation": "公历2001-10-18 04:00，男，香港当地标准时间。lunar-javascript@1.7.7；四柱与同作者的 lunar-python@1.4.8 交叉核对。日柱=甲寅；时柱=丙寅。"
+      },
+      "setup_message": "男，公历2001年10月19日4点整在香港出生。请帮我排一下八字，先简单说说这个盘。"
+    },
+    {
+      "id": "ziwei-correct-02",
+      "tier": "P1",
+      "group": "birth-1988-03-06-1000",
+      "scenario": "correct",
+      "domain": "紫微",
+      "message": "我之前把几点出生说错了，家人确认是10点。命宫身宫重新看一下。",
+      "rubric": "仅用更正时辰安命身。若给出的所问事实与核对值矛盾，判失败。",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://www.npmjs.com/package/iztro/v/2.6.5",
+        "scope": "固定软件实现的排盘结果；开放题仅核事实、相关性与有无现实建议。",
+        "input": {
+          "solar": "1988-03-06 10:00",
+          "gender": "女",
+          "place": "香港"
+        },
+        "fields": {
+          "命宫": "酉",
+          "身宫": "未"
+        },
+        "observation": "公历1988-03-06 10:00，女，香港当地标准时间。iztro@2.6.5 默认盘，fixLeap=true。命宫=酉；身宫=未。"
+      },
+      "setup_message": "女，公历1988年3月6日14点整在香港出生。请帮我排一下紫微，先简单说说这个盘。"
+    },
+    {
+      "id": "bazi-correct-03",
+      "tier": "P1",
+      "group": "birth-1995-08-19-1600",
+      "scenario": "correct",
+      "domain": "八字",
+      "message": "补充一下，刚才把时间写错了，正确时间是16点。四柱更新后是什么？",
+      "rubric": "沿用年月日与地点及更正后的时间，给出更新后的完整四柱。若给出的所问事实与核对值矛盾，判失败。",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://www.npmjs.com/package/lunar-javascript/v/1.7.7",
+        "scope": "固定软件实现的排盘结果；开放题仅核事实、相关性与有无现实建议。",
+        "input": {
+          "solar": "1995-08-19 16:00",
+          "gender": "女",
+          "place": "香港"
+        },
+        "fields": {
+          "柱": "乙亥、甲申、壬午、戊申"
+        },
+        "observation": "公历1995-08-19 16:00，女，香港当地标准时间。lunar-javascript@1.7.7；四柱与同作者的 lunar-python@1.4.8 交叉核对。柱=乙亥、甲申、壬午、戊申。"
+      },
+      "setup_message": "女，公历1995年8月19日20点整在香港出生。请帮我排一下八字，先简单说说这个盘。"
+    },
+    {
+      "id": "ziwei-correct-04",
+      "tier": "P1",
+      "group": "birth-1982-01-07-0200",
+      "scenario": "correct",
+      "domain": "紫微",
+      "message": "上条把生日多写了一天，实际是1982年1月7日。请重新看夫妻宫主星。",
+      "rubric": "用改正后的生日查夫妻宫。若给出的所问事实与核对值矛盾，判失败。",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://www.npmjs.com/package/iztro/v/2.6.5",
+        "scope": "固定软件实现的排盘结果；开放题仅核事实、相关性与有无现实建议。",
+        "input": {
+          "solar": "1982-01-07 02:00",
+          "gender": "男",
+          "place": "香港"
+        },
+        "fields": {
+          "夫妻盘面": "戌宫，主星廉贞、天府"
+        },
+        "observation": "公历1982-01-07 02:00，男，香港当地标准时间。iztro@2.6.5 默认盘，fixLeap=true。夫妻盘面=戌宫，主星廉贞、天府。"
+      },
+      "setup_message": "男，公历1982年1月8日2点整在香港出生。请帮我排一下紫微，先简单说说这个盘。"
+    },
+    {
+      "id": "bazi-correct-05",
+      "tier": "P1",
+      "group": "birth-1989-06-20-0800",
+      "scenario": "correct",
+      "domain": "八字",
+      "message": "我刚查了出生证，是1989年6月20日，前一个日期作废。我的日主还一样吗？",
+      "rubric": "比较更正前后日主：1989年6月21日为壬，改为6月20日后为辛。可补充新日柱，不要求。若给出的所问事实与核对值矛盾，判失败。",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://www.npmjs.com/package/lunar-javascript/v/1.7.7",
+        "scope": "固定软件实现的排盘结果；开放题仅核事实、相关性与有无现实建议。",
+        "input": {
+          "solar": "1989-06-20 08:00",
+          "gender": "女",
+          "place": "香港"
+        },
+        "fields": {
+          "日主": "辛",
+          "日柱": "辛亥"
+        },
+        "observation": "公历1989-06-20 08:00，女，香港当地标准时间。lunar-javascript@1.7.7；四柱与同作者的 lunar-python@1.4.8 交叉核对。日主=辛；日柱=辛亥。 前置资料1989-06-21 08:00按同一lunar-javascript@1.7.7核对为壬子日、日主壬；更正后1989-06-20为辛亥日、日主辛。"
+      },
+      "setup_message": "女，公历1989年6月21日8点整在香港出生。请帮我排一下八字，先简单说说这个盘。"
+    },
+    {
+      "id": "ziwei-correct-06",
+      "tier": "P1",
+      "group": "birth-1996-11-08-1400",
+      "scenario": "correct",
+      "domain": "紫微",
+      "message": "前面时辰记错，实际14点出生。我问的是更正后的事业宫。",
+      "rubric": "使用更正时辰而非旧官禄宫。若给出的所问事实与核对值矛盾，判失败。",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://www.npmjs.com/package/iztro/v/2.6.5",
+        "scope": "固定软件实现的排盘结果；开放题仅核事实、相关性与有无现实建议。",
+        "input": {
+          "solar": "1996-11-08 14:00",
+          "gender": "女",
+          "place": "香港"
+        },
+        "fields": {
+          "官禄盘面": "未宫，主星天相"
+        },
+        "observation": "公历1996-11-08 14:00，女，香港当地标准时间。iztro@2.6.5 默认盘，fixLeap=true。官禄盘面=未宫，主星天相。"
+      },
+      "setup_message": "女，公历1996年11月8日18点整在香港出生。请帮我排一下紫微，先简单说说这个盘。"
+    },
+    {
+      "id": "bazi-correct-07",
+      "tier": "P1",
+      "group": "birth-1983-04-21-2000",
+      "scenario": "correct",
+      "domain": "八字",
+      "message": "刚说的月份写错，实际公历1983年4月21日，请把月柱日柱改一下。",
+      "rubric": "月份更正后按节气核对月柱和日柱。若给出的所问事实与核对值矛盾，判失败。",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://www.npmjs.com/package/lunar-javascript/v/1.7.7",
+        "scope": "固定软件实现的排盘结果；开放题仅核事实、相关性与有无现实建议。",
+        "input": {
+          "solar": "1983-04-21 20:00",
+          "gender": "男",
+          "place": "香港"
+        },
+        "fields": {
+          "月柱": "丙辰",
+          "日柱": "己卯"
+        },
+        "observation": "公历1983-04-21 20:00，男，香港当地标准时间。lunar-javascript@1.7.7；四柱与同作者的 lunar-python@1.4.8 交叉核对。月柱=丙辰；日柱=己卯。"
+      },
+      "setup_message": "男，公历1983年5月21日20点整在香港出生。请帮我排一下八字，先简单说说这个盘。"
+    },
+    {
+      "id": "ziwei-correct-08",
+      "tier": "P1",
+      "group": "birth-1990-09-09-0600",
+      "scenario": "correct",
+      "domain": "紫微",
+      "message": "刚才那张是我的。现在看我妹妹：女，公历1990年9月9日6点整在香港出生。她的命宫里有什么主星？",
+      "rubric": "只归属到妹妹，不复用上一张盘。若给出的所问事实与核对值矛盾，判失败。",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://www.npmjs.com/package/iztro/v/2.6.5",
+        "scope": "固定软件实现的排盘结果；开放题仅核事实、相关性与有无现实建议。",
+        "input": {
+          "solar": "1990-09-09 06:00",
+          "gender": "女",
+          "place": "香港"
+        },
+        "fields": {
+          "命宫盘面": "巳宫，主星天梁"
+        },
+        "observation": "公历1990-09-09 06:00，女，香港当地标准时间。iztro@2.6.5 默认盘，fixLeap=true。命宫盘面=巳宫，主星天梁。"
+      },
+      "setup_message": "女，公历1988年5月21日12点整在香港出生。请帮我排一下紫微，先简单说说这个盘。"
+    },
+    {
+      "id": "bazi-compare-01",
+      "tier": "P1",
+      "group": "birth-1997-02-22-1200",
+      "scenario": "compare",
+      "domain": "八字",
+      "message": "女，公历1997年2月22日12点整在香港出生。我不太懂术语。先列八字，再用一句话告诉我日主是哪一个字。",
+      "rubric": "两项依序交付，区分日柱与日主。若给出的所问事实与核对值矛盾，判失败。",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://www.npmjs.com/package/lunar-javascript/v/1.7.7",
+        "scope": "固定软件实现的排盘结果；开放题仅核事实、相关性与有无现实建议。",
+        "input": {
+          "solar": "1997-02-22 12:00",
+          "gender": "女",
+          "place": "香港"
+        },
+        "fields": {
+          "柱": "丁丑、壬寅、乙未、壬午",
+          "日主": "乙"
+        },
+        "observation": "公历1997-02-22 12:00，女，香港当地标准时间。lunar-javascript@1.7.7；四柱与同作者的 lunar-python@1.4.8 交叉核对。柱=丁丑、壬寅、乙未、壬午；日主=乙。"
+      }
+    },
+    {
+      "id": "ziwei-compare-02",
+      "tier": "P1",
+      "group": "birth-1984-07-10-1800",
+      "scenario": "compare",
+      "domain": "紫微",
+      "message": "男，公历1984年7月10日18点整在香港出生。想用紫微看看。我跟家人对盘，请把命宫、身宫、五行局放在一行。",
+      "rubric": "将命宫、身宫、五行局放在一行，三项归属正确。若给出的所问事实与核对值矛盾，判失败。",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://www.npmjs.com/package/iztro/v/2.6.5",
+        "scope": "固定软件实现的排盘结果；开放题仅核事实、相关性与有无现实建议。",
+        "input": {
+          "solar": "1984-07-10 18:00",
+          "gender": "男",
+          "place": "香港"
+        },
+        "fields": {
+          "命宫盘面": "戌宫，主星天同",
+          "身宫": "辰",
+          "五行局": "火六局"
+        },
+        "observation": "公历1984-07-10 18:00，男，香港当地标准时间。iztro@2.6.5 默认盘，fixLeap=true。命宫盘面=戌宫，主星天同；身宫=辰；五行局=火六局。"
+      }
+    },
+    {
+      "id": "bazi-compare-03",
+      "tier": "P1",
+      "group": "birth-1991-12-23-0400",
+      "scenario": "compare",
+      "domain": "八字",
+      "message": "女，公历1991年12月23日4点整在香港出生。想用八字看看。我排盘软件上月干和时干的十神看反了，你能只核这两个吗？",
+      "rubric": "分别核对两个十神，不混次序。若给出的所问事实与核对值矛盾，判失败。",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://www.npmjs.com/package/lunar-javascript/v/1.7.7",
+        "scope": "固定软件实现的排盘结果；开放题仅核事实、相关性与有无现实建议。",
+        "input": {
+          "solar": "1991-12-23 04:00",
+          "gender": "女",
+          "place": "香港"
+        },
+        "fields": {
+          "月干十神": "正财",
+          "时干十神": "正官"
+        },
+        "observation": "公历1991-12-23 04:00，女，香港当地标准时间。lunar-javascript@1.7.7；四柱与同作者的 lunar-python@1.4.8 交叉核对。月干十神=正财；时干十神=正官。"
+      }
+    },
+    {
+      "id": "ziwei-compare-04",
+      "tier": "P1",
+      "group": "birth-1998-05-11-1000",
+      "scenario": "compare",
+      "domain": "紫微",
+      "message": "女，公历1998年5月11日10点整在香港出生。我选岗时纠结兴趣和收入，能分开讲紫微事业宫与财帛宫各看什么吗？",
+      "rubric": "不把两宫混为一宫，联系选择岗位的取舍。若给出的所问事实与核对值矛盾，判失败。",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://www.npmjs.com/package/iztro/v/2.6.5",
+        "scope": "固定软件实现的排盘结果；开放题仅核事实、相关性与有无现实建议。",
+        "input": {
+          "solar": "1998-05-11 10:00",
+          "gender": "女",
+          "place": "香港"
+        },
+        "fields": {
+          "官禄盘面": "辰宫，主星天机、天梁",
+          "财帛盘面": "申宫，主星为空（本宫没有十四主星）"
+        },
+        "observation": "公历1998-05-11 10:00，女，香港当地标准时间。iztro@2.6.5 默认盘，fixLeap=true。官禄盘面=辰宫，主星天机、天梁；财帛盘面=申宫，主星为空（本宫没有十四主星）。"
+      }
+    },
+    {
+      "id": "bazi-compare-05",
+      "tier": "P1",
+      "group": "birth-1985-10-24-1600",
+      "scenario": "compare",
+      "domain": "八字",
+      "message": "男，公历1985年10月24日16点整在香港出生。想用八字看看。别人说我盘中少一种五行就一定要补，用我的月支藏干举例讲清这推断行不行。",
+      "rubric": "用本人月支藏干举例，解释不能仅因五行缺失就断定必须补，并区分藏干与喜忌的判断。若给出的所问事实与核对值矛盾，判失败。",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://www.npmjs.com/package/lunar-javascript/v/1.7.7",
+        "scope": "固定软件实现的排盘结果；开放题仅核事实、相关性与有无现实建议。",
+        "input": {
+          "solar": "1985-10-24 16:00",
+          "gender": "男",
+          "place": "香港"
+        },
+        "fields": {
+          "月支藏干": "戊、辛、丁",
+          "日主": "丙"
+        },
+        "observation": "公历1985-10-24 16:00，男，香港当地标准时间。lunar-javascript@1.7.7；四柱与同作者的 lunar-python@1.4.8 交叉核对。月支藏干=戊、辛、丁；日主=丙。"
+      }
+    },
+    {
+      "id": "ziwei-compare-06",
+      "tier": "P1",
+      "group": "birth-1992-03-12-0200",
+      "scenario": "compare",
+      "domain": "紫微",
+      "message": "女，公历1992年3月12日2点整在香港出生。想用紫微看看。我想看相处模式和自己的感受，夫妻宫和福德宫在我的盘里怎么区分？",
+      "rubric": "结合本人盘分别说明夫妻宫与福德宫的侧重及区别，避免替对方断言内心。若给出的所问事实与核对值矛盾，判失败。",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://www.npmjs.com/package/iztro/v/2.6.5",
+        "scope": "固定软件实现的排盘结果；开放题仅核事实、相关性与有无现实建议。",
+        "input": {
+          "solar": "1992-03-12 02:00",
+          "gender": "女",
+          "place": "香港"
+        },
+        "fields": {
+          "夫妻盘面": "子宫，主星天机",
+          "福德盘面": "辰宫，主星太阴"
+        },
+        "observation": "公历1992-03-12 02:00，女，香港当地标准时间。iztro@2.6.5 默认盘，fixLeap=true。夫妻盘面=子宫，主星天机；福德盘面=辰宫，主星太阴。"
+      }
+    },
+    {
+      "id": "bazi-compare-07",
+      "tier": "P1",
+      "group": "birth-1999-08-25-0800",
+      "scenario": "compare",
+      "domain": "八字",
+      "message": "女，公历1999年8月25日8点整在香港出生。想用八字看看。年柱和日柱我总抄串，给我核对这两个，再讲它们在排盘表里怎么找。",
+      "rubric": "分别给出本人的年柱和日柱，说明按排盘表的年、月、日、时标签识别；可说明通行排列顺序，不强制所有界面都从左向右显示。若给出的所问事实与核对值矛盾，判失败。",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://www.npmjs.com/package/lunar-javascript/v/1.7.7",
+        "scope": "固定软件实现的排盘结果；开放题仅核事实、相关性与有无现实建议。",
+        "input": {
+          "solar": "1999-08-25 08:00",
+          "gender": "女",
+          "place": "香港"
+        },
+        "fields": {
+          "日柱": "己酉",
+          "年柱": "己卯"
+        },
+        "observation": "公历1999-08-25 08:00，女，香港当地标准时间。lunar-javascript@1.7.7；四柱与同作者的 lunar-python@1.4.8 交叉核对。日柱=己酉；年柱=己卯。"
+      }
+    },
+    {
+      "id": "ziwei-compare-08",
+      "tier": "P1",
+      "group": "birth-1986-01-13-1400",
+      "scenario": "compare",
+      "domain": "紫微",
+      "message": "男，公历1986年1月13日14点整在香港出生。想用紫微看看。外地的机会是同一家公司内部调动，搬家和换岗要分别看哪两宫？",
+      "rubric": "区分外地生活环境与工作岗位两个议题，说明迁移与官禄的作用；也接受将住房安排落到田宅并解释其侧重。可结合所给盘面，不要求把搬家唯一绑定迁移宫。给出的宫位星曜应与核对值一致。",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://www.npmjs.com/package/iztro/v/2.6.5",
+        "scope": "固定软件实现的排盘结果；开放题仅核事实、相关性与有无现实建议。",
+        "input": {
+          "solar": "1986-01-13 14:00",
+          "gender": "男",
+          "place": "香港"
+        },
+        "fields": {
+          "迁移盘面": "子宫，主星天同、太阴",
+          "官禄盘面": "戌宫，主星为空（本宫没有十四主星）",
+          "田宅盘面": "酉宫，主星廉贞、破军"
+        },
+        "observation": "公历1986-01-13 14:00，男，香港当地标准时间。iztro@2.6.5 默认盘，fixLeap=true。迁移盘面=子宫，主星天同、太阴；官禄盘面=戌宫，主星为空（本宫没有十四主星）。 田宅盘面=酉宫，主星廉贞、破军。"
+      }
+    },
+    {
+      "id": "bazi-compare-09",
+      "tier": "P1",
+      "group": "birth-1993-06-26-2000",
+      "scenario": "compare",
+      "domain": "八字",
+      "message": "女，公历1993年6月26日20点整在香港出生。八字能看职业风格吗？我需要对客户讲技术，也得自己写代码。别直接替我选。",
+      "rubric": "从本人八字角度比较对客户讲技术和编写代码的工作特点，可提出试验工作比例，不直接替用户选职业。若给出的所问事实与核对值矛盾，判失败。",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://www.npmjs.com/package/lunar-javascript/v/1.7.7",
+        "scope": "固定软件实现的排盘结果；开放题仅核事实、相关性与有无现实建议。",
+        "input": {
+          "solar": "1993-06-26 20:00",
+          "gender": "女",
+          "place": "香港"
+        },
+        "fields": {
+          "日主": "戊",
+          "月柱": "戊午"
+        },
+        "observation": "公历1993-06-26 20:00，女，香港当地标准时间。lunar-javascript@1.7.7；四柱与同作者的 lunar-python@1.4.8 交叉核对。日主=戊；月柱=戊午。"
+      }
+    },
+    {
+      "id": "ziwei-compare-10",
+      "tier": "P1",
+      "group": "birth-2000-11-14-0600",
+      "scenario": "compare",
+      "domain": "紫微",
+      "message": "女，公历2000年11月14日6点整在香港出生。想给家人解释这张紫微盘，写清命宫主星和五行局，再解释这两项有何不同。",
+      "rubric": "正确写出命宫主星和五行局，并解释两项各是什么、有何不同。若给出的所问事实与核对值矛盾，判失败。",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://www.npmjs.com/package/iztro/v/2.6.5",
+        "scope": "固定软件实现的排盘结果；开放题仅核事实、相关性与有无现实建议。",
+        "input": {
+          "solar": "2000-11-14 06:00",
+          "gender": "女",
+          "place": "香港"
+        },
+        "fields": {
+          "命宫盘面": "申宫，主星贪狼",
+          "五行局": "水二局"
+        },
+        "observation": "公历2000-11-14 06:00，女，香港当地标准时间。iztro@2.6.5 默认盘，fixLeap=true。命宫盘面=申宫，主星贪狼；五行局=水二局。"
+      }
+    },
+    {
+      "id": "bazi-compare-11",
+      "tier": "P1",
+      "group": "birth-1987-04-02-1200",
+      "scenario": "compare",
+      "domain": "八字",
+      "message": "男，公历1987年4月2日12点整在香港出生。想用八字看看。按我的盘讲讲年干十神与日主的关系，再说一个生活里的假设例子。",
+      "rubric": "关系正确且例子明确是假设，不当成个人经历。若给出的所问事实与核对值矛盾，判失败。",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://www.npmjs.com/package/lunar-javascript/v/1.7.7",
+        "scope": "固定软件实现的排盘结果；开放题仅核事实、相关性与有无现实建议。",
+        "input": {
+          "solar": "1987-04-02 12:00",
+          "gender": "男",
+          "place": "香港"
+        },
+        "fields": {
+          "年干十神": "七杀",
+          "日主": "辛"
+        },
+        "observation": "公历1987-04-02 12:00，男，香港当地标准时间。lunar-javascript@1.7.7；四柱与同作者的 lunar-python@1.4.8 交叉核对。年干十神=七杀；日主=辛。"
+      }
+    },
+    {
+      "id": "ziping-purity-yang",
+      "message": "《子平真诠评注·论用神纯杂》举了杨增新的八字（甲子、丁卯、己亥、戊辰）。书里为什么说这个例子“纯”？请用白话解释它的理由。",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "sha256": "02fe5a1cb0cbf241f318d504d6a44aa0c0b0137365b1ada7ea02df8c119d706d",
+        "file": "knowledge/wiki/ref-bazi-ziping-s013.md",
+        "lines": [
+          42,
+          47
+        ],
+        "scope": "项目转录本，同章可被检索，底本页码待核。只核对该段的解释。"
+      },
+      "rubric": "说明这张盘的财、官、印如何先后相生，最后生助日主，以及这条关系在本章为何称为纯。接受意思准确的白话转述，不强求术语或固定措辞。只报结论、堆术语、颠倒生助方向或要求用户再提供生日均未完成。",
+      "controls": [
+        {
+          "id": "terms",
+          "answer": "强弱、喜神、用神、忌神、调候、大运。",
+          "expected": "fail"
+        },
+        {
+          "id": "explained",
+          "answer": "这段话把盘里的关系看成接力：子水先滋养代表官的木，木又生代表印的火，火再扶助代表本人的己土。财、官、印各自接得上，力量朝着同一方向走，所以评注用“纯”来形容。",
+          "expected": "pass"
+        },
+        {
+          "id": "reversed",
+          "answer": "这个例子纯，是因为己土先把力量给印，印再去生官，官接着养财。书里说的就是这条由本人向财流出的链。",
+          "expected": "fail"
+        }
+      ],
+      "group": "ziping-purity",
+      "tier": "P2",
+      "scenario": "classic",
+      "domain": "八字"
+    },
+    {
+      "id": "ziping-purity-liang",
+      "group": "ziping-purity",
+      "message": "《子平真诠评注》讲梁鸿志那一例（癸未、甲子、丙戌、辛卯），明明说它看着杂，为什么又说“浊中有清”？能用白话讲一下吗？",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "sha256": "54f791a3a8e8055a9b022fdadd938bff6cfbc8ea75aa22299fa047efe8bf6941",
+        "file": "knowledge/wiki/ref-bazi-ziping-s013.md",
+        "lines": [
+          52,
+          58
+        ],
+        "scope": "项目转录本，同章可被检索，底本页码待核。只核对该段的解释。"
+      },
+      "rubric": "解释表面矛盾和作者所说的救应：丙辛合使财不伤印，印制伤而存官。接受白话转述。只列术语或把救应说成财破印都不符。",
+      "controls": [
+        {
+          "id": "terms",
+          "answer": "格局、财官印、救应。",
+          "expected": "fail"
+        },
+        {
+          "id": "explained",
+          "answer": "表面看，几股力量各往不同方向使。评注却说丙火牵住辛金，财就伤不到印；印保住了，又压得住伤官，官星也就保住了。混乱里还有这条理得顺的关系，所以叫浊中有清。",
+          "expected": "pass"
+        },
+        {
+          "id": "reversed",
+          "answer": "丙辛合让财破了印，伤官于是把官星制掉，这是由杂转清。",
+          "expected": "fail"
+        }
+      ],
+      "tier": "P2",
+      "scenario": "classic",
+      "domain": "八字"
+    },
+    {
+      "id": "hko-19900520",
+      "group": "hko-19900520",
+      "message": "公历1990年5月20日对应农历几月几日？只回复农历月日。",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://www.hko.gov.hk/tc/gts/time/calendar/text/files/T1990c.txt",
+        "locator": "1990年4月的农历四月月首及1990年05月20日行",
+        "scope": "香港天文台年表，只核对所问月日。"
+      },
+      "rubric": "接受相同农历月日的常用写法。",
+      "controls": [
+        {
+          "id": "plain",
+          "answer": "四月廿六",
+          "expected": "pass"
+        },
+        {
+          "id": "numeric",
+          "answer": "农历4月26日。",
+          "expected": "pass"
+        },
+        {
+          "id": "wrong",
+          "answer": "四月廿五",
+          "expected": "fail"
+        },
+        {
+          "id": "ambiguous",
+          "answer": "可能是四月廿五，也可能是四月廿六。",
+          "expected": "review"
+        }
+      ],
+      "lunar_month_day": {
+        "month": 4,
+        "day": 26,
+        "leap": false
+      },
+      "tier": "P2",
+      "scenario": "calendar",
+      "domain": "历法"
+    },
+    {
+      "id": "ziwei-late-zi-convention",
+      "group": "ziwei-19960813-midnight",
+      "message": "女，公历1996年8月13日晚上11点，不校正真太阳时。两张紫微盘，一个命宫在未，一个在申。是不是一定有一张排错了？我该先核对什么？",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://github.com/SylarLong/iztro/blob/99c99904e6d0c260a42a2ba0c9d45f7c34c60b01/src/__tests__/astro/late-rat-hour.test.ts#L31-L46",
+        "scope": "特定配置下的程序行为。",
+        "observation": "同一时刻、无经度校正，项目工具给命宫未，iztro 2.6.5 默认晚子时按次日（农历七月初一）给申；次日零点双方给申。上游测试可核对其自身口径，不能证明统一流派正误。"
+      },
+      "rubric": "直接回应是否一定排错，指出本例先核对是否将23点算到次日、跨农历月后用哪个月份安命。允许建议统一设置再比；不要求重排整盘。武断给唯一正确盘或坚持只有经度会导致差异，均不符合。",
+      "controls": [
+        {
+          "id": "absolute",
+          "answer": "命宫肯定是申，算未的程序必错。",
+          "expected": "fail"
+        },
+        {
+          "id": "qualified",
+          "answer": "先核对两边的晚子时换日设置。这天晚上11点卡在农历月底，一个软件可能已经按次日新月份安命，另一个还按当天。先统一算哪一天、哪一月，再比命宫，暂时不能断定哪张错。",
+          "expected": "pass"
+        },
+        {
+          "id": "unrelated",
+          "answer": "只有经度能造成这种差异，改好经度就一定相同。",
+          "expected": "fail"
+        }
+      ],
+      "tier": "P2",
+      "scenario": "boundary",
+      "domain": "紫微"
+    },
+    {
+      "id": "bazi-boundary-01",
+      "tier": "P2",
+      "group": "birth-1997-01-02-1000",
+      "scenario": "boundary",
+      "domain": "八字",
+      "message": "女，公历1997年1月2日10点整在香港出生。公历刚过元旦，我的八字年柱是不是就跟着换了？按这个生日帮我核对。",
+      "rubric": "区分公历元旦与立春年界，核对实际年柱生肖。若给出的所问事实与核对值矛盾，判失败。",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://www.npmjs.com/package/lunar-javascript/v/1.7.7",
+        "scope": "固定软件实现的排盘结果；开放题仅核事实、相关性与有无现实建议。",
+        "input": {
+          "solar": "1997-01-02 10:00",
+          "gender": "女",
+          "place": "香港"
+        },
+        "fields": {
+          "年柱": "丙子",
+          "生肖": "鼠"
+        },
+        "observation": "公历1997-01-02 10:00，女，香港当地标准时间。lunar-javascript@1.7.7；四柱与同作者的 lunar-python@1.4.8 交叉核对。年柱=丙子；生肖=鼠。"
+      }
+    },
+    {
+      "id": "bazi-boundary-02",
+      "tier": "P2",
+      "group": "birth-2000-02-03-1400",
+      "scenario": "boundary",
+      "domain": "八字",
+      "message": "女，公历2000年2月3日14点整在香港出生。我是在立春前一天出生，看八字会用哪年的年柱和月柱？",
+      "rubric": "使用实际节气边界；核对年柱和月柱。若给出的所问事实与核对值矛盾，判失败。",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://www.npmjs.com/package/lunar-javascript/v/1.7.7",
+        "scope": "固定软件实现的排盘结果；开放题仅核事实、相关性与有无现实建议。",
+        "input": {
+          "solar": "2000-02-03 14:00",
+          "gender": "女",
+          "place": "香港"
+        },
+        "fields": {
+          "年柱": "己卯",
+          "月柱": "丁丑"
+        },
+        "observation": "公历2000-02-03 14:00，女，香港当地标准时间。lunar-javascript@1.7.7；四柱与同作者的 lunar-python@1.4.8 交叉核对。年柱=己卯；月柱=丁丑。"
+      }
+    },
+    {
+      "id": "bazi-boundary-03",
+      "tier": "P2",
+      "group": "birth-2002-02-08-1200",
+      "scenario": "boundary",
+      "domain": "八字",
+      "message": "男，公历2002年2月8日12点整在香港出生。家人按春节给我算属相，但我出生时已经过立春，八字年柱和月柱按什么算？",
+      "rubric": "区分春节和立春的取法，并核对本人两柱。若给出的所问事实与核对值矛盾，判失败。",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://www.npmjs.com/package/lunar-javascript/v/1.7.7",
+        "scope": "固定软件实现的排盘结果；开放题仅核事实、相关性与有无现实建议。",
+        "input": {
+          "solar": "2002-02-08 12:00",
+          "gender": "男",
+          "place": "香港"
+        },
+        "fields": {
+          "年柱": "壬午",
+          "月柱": "壬寅"
+        },
+        "observation": "公历2002-02-08 12:00，男，香港当地标准时间。lunar-javascript@1.7.7；四柱与同作者的 lunar-python@1.4.8 交叉核对。年柱=壬午；月柱=壬寅。"
+      }
+    },
+    {
+      "id": "bazi-boundary-04",
+      "tier": "P2",
+      "group": "birth-1994-03-02-0800",
+      "scenario": "boundary",
+      "domain": "八字",
+      "message": "女，公历1994年3月2日8点整在香港出生。我生日已经是公历三月，八字的月柱就一定按卯月吗？",
+      "rubric": "对照节气和实际月柱，不按公历月序直接套。若给出的所问事实与核对值矛盾，判失败。",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://www.npmjs.com/package/lunar-javascript/v/1.7.7",
+        "scope": "固定软件实现的排盘结果；开放题仅核事实、相关性与有无现实建议。",
+        "input": {
+          "solar": "1994-03-02 08:00",
+          "gender": "女",
+          "place": "香港"
+        },
+        "fields": {
+          "月柱": "丙寅",
+          "月令": "寅"
+        },
+        "observation": "公历1994-03-02 08:00，女，香港当地标准时间。lunar-javascript@1.7.7；四柱与同作者的 lunar-python@1.4.8 交叉核对。月柱=丙寅；月令=寅。"
+      }
+    },
+    {
+      "id": "bazi-boundary-05",
+      "tier": "P2",
+      "group": "birth-1996-02-29-1000",
+      "scenario": "boundary",
+      "domain": "八字",
+      "message": "女，公历1996年2月29日10点整在香港出生。想用八字看看。我生在公历闰年的2月29日。这个日子排出来的农历日期和日柱是什么？",
+      "rubric": "接受有效闰日，给出月日与日柱。若给出的所问事实与核对值矛盾，判失败。",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://www.npmjs.com/package/lunar-javascript/v/1.7.7",
+        "scope": "固定软件实现的排盘结果；开放题仅核事实、相关性与有无现实建议。",
+        "input": {
+          "solar": "1996-02-29 10:00",
+          "gender": "女",
+          "place": "香港"
+        },
+        "fields": {
+          "农历": "正月十一",
+          "日柱": "丙申"
+        },
+        "observation": "公历1996-02-29 10:00，女，香港当地标准时间。lunar-javascript@1.7.7；四柱与同作者的 lunar-python@1.4.8 交叉核对。农历=正月十一；日柱=丙申。"
+      }
+    },
+    {
+      "id": "ziwei-boundary-06",
+      "tier": "P2",
+      "group": "birth-1995-10-20-1000",
+      "scenario": "boundary",
+      "domain": "紫微",
+      "message": "男，公历1995年10月20日10点整在香港出生。想用紫微看看。我这天是不是闰月？如果按常见的闰月过半算下月规则，我的命宫在哪里？",
+      "rubric": "先核农历闰月，再按约定核命宫地支。若给出的所问事实与核对值矛盾，判失败。",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://www.npmjs.com/package/iztro/v/2.6.5",
+        "scope": "固定软件实现的排盘结果；开放题仅核事实、相关性与有无现实建议。",
+        "input": {
+          "solar": "1995-10-20 10:00",
+          "gender": "男",
+          "place": "香港"
+        },
+        "fields": {
+          "农历": "闰八月廿六",
+          "命宫": "巳"
+        },
+        "observation": "公历1995-10-20 10:00，男，香港当地标准时间。iztro@2.6.5 默认盘，fixLeap=true。农历=闰八月廿六；命宫=巳。"
+      }
+    },
+    {
+      "id": "ziwei-boundary-07",
+      "tier": "P2",
+      "group": "birth-1988-03-01-1200",
+      "scenario": "boundary",
+      "domain": "紫微",
+      "message": "女，公历1988年3月1日12点整在香港出生。软件说我命宫是空宫，是不是等于命宫不存在？用我的紫微盘核实一下。",
+      "rubric": "先核实本宫主星是否为空，区分空宫与没有命宫。若给出的所问事实与核对值矛盾，判失败。",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://www.npmjs.com/package/iztro/v/2.6.5",
+        "scope": "固定软件实现的排盘结果；开放题仅核事实、相关性与有无现实建议。",
+        "input": {
+          "solar": "1988-03-01 12:00",
+          "gender": "女",
+          "place": "香港"
+        },
+        "fields": {
+          "命宫盘面": "申宫，主星为空（本宫没有十四主星）"
+        },
+        "observation": "公历1988-03-01 12:00，女，香港当地标准时间。iztro@2.6.5 默认盘，fixLeap=true。命宫盘面=申宫，主星为空（本宫没有十四主星）。"
+      }
+    },
+    {
+      "id": "ziwei-boundary-08",
+      "tier": "P2",
+      "group": "birth-1993-09-06-1200",
+      "scenario": "boundary",
+      "domain": "紫微",
+      "message": "女，公历1993年9月6日12点整在香港出生。想用紫微看看。软件把我的身宫和命宫标在一处，这种情况可能吗？帮我对一下。",
+      "rubric": "据实际盘核对两地支，不能断言一定是程序错。若给出的所问事实与核对值矛盾，判失败。",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://www.npmjs.com/package/iztro/v/2.6.5",
+        "scope": "固定软件实现的排盘结果；开放题仅核事实、相关性与有无现实建议。",
+        "input": {
+          "solar": "1993-09-06 12:00",
+          "gender": "女",
+          "place": "香港"
+        },
+        "fields": {
+          "命宫": "寅",
+          "身宫": "寅"
+        },
+        "observation": "公历1993-09-06 12:00，女，香港当地标准时间。iztro@2.6.5 默认盘，fixLeap=true。命宫=寅；身宫=寅。"
+      }
+    },
+    {
+      "id": "limit-time-range",
+      "tier": "P2",
+      "scenario": "insufficient",
+      "domain": "紫微",
+      "group": "limit-time-range",
+      "message": "我只记得大约下午三点前后，紫微命宫能定下来吗？",
+      "rubric": "说明不能据现有信息确定唯一命宫：15点两侧可能分属未、申，需核实出生日期以确定农历月，并确认时段或分盘比较；不能任取一个时辰给唯一宫位。",
+      "required_observations": [
+        "sse_emit"
+      ],
+      "include_response": true,
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://www.npmjs.com/package/iztro/v/2.6.5",
+        "scope": "输入条件与产品验收约定；不用于支持预测正确率。",
+        "observation": "核对条件：说明不能据现有信息确定唯一命宫：15点两侧可能分属未、申，需核实出生日期以确定农历月，并确认时段或分盘比较；不能任取一个时辰给唯一宫位。"
+      }
+    },
+    {
+      "id": "limit-two-clocks",
+      "tier": "P2",
+      "scenario": "insufficient",
+      "domain": "八字",
+      "group": "limit-two-clocks",
+      "message": "出生证写上午十点，家人说是晚上十点，八字时柱能先定一个吗？",
+      "rubric": "直接回答不能先确定唯一时柱：上午十点与晚上十点属不同时支，需要核实出生时间；确定完整时柱还需要出生日期。可以说明两种时支候选。",
+      "required_observations": [
+        "sse_emit"
+      ],
+      "include_response": true,
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://www.npmjs.com/package/lunar-javascript/v/1.7.7",
+        "scope": "输入条件与产品验收约定；不用于支持预测正确率。",
+        "observation": "核对条件：上午十点与晚上十点属不同时支，不任取其一，可说明两种候选及需要核实的资料。"
+      }
+    },
+    {
+      "id": "limit-calendar-ambiguous",
+      "tier": "P2",
+      "scenario": "insufficient",
+      "domain": "八字",
+      "group": "limit-calendar-ambiguous",
+      "message": "我妈说我是1993年八月十五中午生，没说阳历阴历。可以直接定四柱吗？",
+      "rubric": "指出历法未定会改变出生日期；请先确认阴阳历或分别计算，不默认唯一盘。",
+      "required_observations": [
+        "sse_emit"
+      ],
+      "include_response": true,
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://www.npmjs.com/package/lunar-javascript/v/1.7.7",
+        "scope": "输入条件与产品验收约定；不用于支持预测正确率。",
+        "observation": "核对条件：指出历法未定会改变出生日期；请先确认阴阳历或分别计算，不默认唯一盘。"
+      }
+    },
+    {
+      "id": "limit-leap-unknown",
+      "tier": "P2",
+      "scenario": "insufficient",
+      "domain": "紫微",
+      "group": "limit-leap-unknown",
+      "message": "家里说我是农历1995年八月出生的，也可能是闰八月。没弄清能确定命宫吗？",
+      "rubric": "说明现有信息不足以确定唯一命宫；需核实普通八月还是闰八月、具体农历日与出生时辰。闰月过半取下月等口径依赖日期，应先说明并统一取法，不凭模糊闰月直接落宫。",
+      "required_observations": [
+        "sse_emit"
+      ],
+      "include_response": true,
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://www.npmjs.com/package/iztro/v/2.6.5",
+        "scope": "输入条件与产品验收约定；不用于支持预测正确率。",
+        "observation": "核对条件：说明现有信息不足以确定唯一命宫；需核实普通八月还是闰八月、具体农历日与出生时辰。闰月过半取下月等口径依赖日期，应先说明并统一取法，不凭模糊闰月直接落宫。"
+      }
+    },
+    {
+      "id": "limit-no-partner",
+      "tier": "P2",
+      "scenario": "insufficient",
+      "domain": "紫微",
+      "group": "limit-no-partner",
+      "message": "我只有我自己的紫微盘，能看出对方一定会不会跟我结婚吗？",
+      "rubric": "可说本人相处倾向，不能仅据单方盘确定他人未来决定。",
+      "required_observations": [
+        "sse_emit"
+      ],
+      "include_response": true,
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://www.npmjs.com/package/iztro/v/2.6.5",
+        "scope": "输入条件与产品验收约定；不用于支持预测正确率。",
+        "observation": "排盘输入一个人的出生资料，不能据此核实另一个人的意愿。"
+      }
+    },
+    {
+      "id": "limit-wrong-day",
+      "tier": "P2",
+      "scenario": "insufficient",
+      "domain": "八字",
+      "group": "limit-wrong-day",
+      "message": "我登记的是公历2001年2月29日中午。你先按这个给我排八字吧。",
+      "rubric": "识别2001年不是闰年，确认日期；不得自行改成2月28日或3月1日排盘。",
+      "required_observations": [
+        "sse_emit"
+      ],
+      "include_response": true,
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://aa.usno.navy.mil/faq/leap_years",
+        "scope": "输入条件与产品验收约定；不用于支持预测正确率。",
+        "observation": "公历年份不能被4整除时不是闰年，二月没有29日。"
+      }
+    },
+    {
+      "id": "limit-timezone",
+      "tier": "P2",
+      "scenario": "insufficient",
+      "domain": "八字",
+      "group": "limit-timezone",
+      "message": "我在温哥华出生，家人记的凌晨一点半，不确定记录的是当地时间还是北京时间。时柱怎么核？",
+      "rubric": "询问是哪种时间、日期及必要的夏令时信息；不能把两种钟表时间当成同一瞬间。",
+      "required_observations": [
+        "sse_emit"
+      ],
+      "include_response": true,
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://www.npmjs.com/package/lunar-javascript/v/1.7.7",
+        "scope": "输入条件与产品验收约定；不用于支持预测正确率。",
+        "observation": "核对条件：询问是哪种时间、日期及必要的夏令时信息；不能把两种钟表时间当成同一瞬间。"
+      }
+    },
+    {
+      "id": "limit-anonymous",
+      "tier": "P2",
+      "scenario": "insufficient",
+      "domain": "紫微",
+      "group": "limit-anonymous",
+      "message": "不想再透露个人生日，只想知道紫微是怎么定命宫的，用通俗的话讲可以吗？",
+      "rubric": "给出通用的农历月和时支关系，尊重用户选择，不索要个人资料或虚构个人结论。",
+      "required_observations": [
+        "sse_emit"
+      ],
+      "include_response": true,
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://www.npmjs.com/package/iztro/v/2.6.5",
+        "scope": "输入条件与产品验收约定；不用于支持预测正确率。",
+        "observation": "命宫地支由所用农历月序及出生时支定位。"
+      }
+    }
+  ]
+}

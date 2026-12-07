@@ -1,4 +1,5 @@
-// Package tracing 暂与 tracing.go 共享包注释，本文件提供真实的追踪实现，包含 Span 树构建和可选的磁盘持久化。
+// 本文件属于追踪层，负责汇合并行步骤、完成根追踪并交给持久化或导出组件。
+// 记录操作不参与领域执行和重试决策。
 
 package tracing
 
@@ -109,7 +110,9 @@ func (rt *realTrace) StartSpan(name string) Span {
 
 func (rt *realTrace) SetStatus(status string) {
 	rt.status = status
+	rt.turn.mu.Lock()
 	rt.turn.Status = status
+	rt.turn.mu.Unlock()
 	if rt.otelSpan != nil {
 		rt.otelSpan.SetStatus(status)
 	}
@@ -125,11 +128,13 @@ func (rt *realTrace) End() {
 		}
 	}
 	// 更新追踪中的根 span 条目
+	rt.turn.mu.Lock()
 	rt.turn.EndedAt = rt.end
 	rt.turn.Status = rt.status
 	if rt.turn.Spans[0].SpanID == rt.spanID {
 		rt.turn.Spans[0] = rt.toSpan()
 	}
+	rt.turn.mu.Unlock()
 	if rt.otelSpan != nil {
 		rt.otelSpan.End()
 	}
@@ -175,7 +180,7 @@ func (rs *realSpan) End() {
 	if rs.err != "" && rs.status == "ok" {
 		rs.status = "error"
 	}
-	rs.turn.Spans = append(rs.turn.Spans, rs.toSpan())
+	rs.turn.AddSpan(rs.toSpan())
 	if rs.otelSpan != nil {
 		rs.otelSpan.End()
 	}
@@ -247,9 +252,11 @@ func SpanFromContext(ctx context.Context, name string, kind SpanKind) Span {
 		return noopSpan{}
 	}
 	var parentID string
+	t.mu.RLock()
 	if len(t.Spans) > 0 {
 		parentID = t.Spans[0].SpanID
 	}
+	t.mu.RUnlock()
 	var bridgeSpan otelSpanBridge
 	if t.otelBridge != nil {
 		bridgeSpan = t.otelBridge.StartChild(t.otelCtx, name, kind)
@@ -269,9 +276,11 @@ func SpanFromContext(ctx context.Context, name string, kind SpanKind) Span {
 }
 
 func propagateTraceAttrsToBridge(t *TurnTrace, bridgeSpan otelSpanBridge) {
-	if t == nil || bridgeSpan == nil || len(t.Attributes) == 0 {
+	if t == nil || bridgeSpan == nil {
 		return
 	}
+	t.mu.RLock()
+	defer t.mu.RUnlock()
 	for k, v := range t.Attributes {
 		bridgeSpan.SetAttribute(k, v)
 	}

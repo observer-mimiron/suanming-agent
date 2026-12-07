@@ -1,0 +1,10 @@
+# Intermediate zoom-out review
+
+The reviewer read the full plan, its seven linked documents, the three earlier reports and existing source. The scope of the refactor remains adequate. Two boundaries need worked examples before the packages on either side move.
+
+| ID | Raw priority | Evidence and consequence | Requested change |
+|---|---|---|---|
+| S8-1 | Major | Plan line 81 separates coordination, graph scheduling and assignment work. The existing assignment path invokes the shared graph in `backend/internal/runtime/assignment_turn.go` lines 352–413. Graph nodes call back into assignment dispatch and checks in `orchestration_graph_loop.go` lines 212–269. Workers receive an executor in `assignment_dispatch.go` lines 106–114. A mechanical split risks a circular import, a second invocation owner or a change to result ordering. | Show how the flow owner invokes the existing graph and binds the few operations each path needs. Trace an ordinary turn and an assignment turn. Identify who updates the working copy, who returns results and who decides that work can be committed. |
+| S8-2 | Major | Plan lines 79–82 and data-model line 16 require one authoritative state. Asset operations are methods of `SessionState`. In `backend/internal/state/assignment_assets.go` lines 11–26, merging a person's data migrates legacy fields, clones the session, then writes the new revision back and may refresh the selected person. The session holds both persisted projections and private migration state. Simply relocating a method on a type defined in another Go package cannot work. Maintaining two writable copies creates a separate risk. | Walk one actual operation through the proposed domain and session packages, including legacy projection and JSON round trip. Name the authoritative state, the code applying the update and the compatibility test. |
+
+Both findings describe migration risks. The reviewer found no need for additional deployment units or a general graph framework. Existing runner, registries, graph and storage mechanisms are candidates for reuse. The workspace code index ran out of memory. Relevant source was read directly.

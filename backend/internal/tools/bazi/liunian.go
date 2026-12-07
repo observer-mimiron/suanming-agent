@@ -44,11 +44,16 @@ func (t *BaziLiuNianTool) Execute(_ context.Context, params map[string]any) (any
 	allGan, allZhi := extractGanZhiFromPillars(baziResult["pillars"])
 	dayunList := extractDayunList(baziResult["dayun"])
 	birthYear := extractBirthYear(baziResult["birthday"])
+	// 零时是有效的目标时刻；只有未传小时才回退到年中参照的正午。
+	hour := 12
+	if value := params["target_hour"]; value != nil {
+		hour = toInt(value)
+	}
 	targetAt := time.Date(
 		int(targetYear),
 		time.Month(monthOrDefault(params["target_month"], 6)),
 		monthOrDefault(params["target_day"], 15),
-		monthOrDefault(params["target_hour"], 12),
+		hour,
 		monthOrDefault(params["target_minute"], 0),
 		0,
 		0,

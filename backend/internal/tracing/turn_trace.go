@@ -1,9 +1,11 @@
-// Package tracing 暂与 tracing.go 共享包注释，本文件定义 TurnTrace（单次对话的完整追踪）及其面向用户的 TraceDigest。
+// 本文件属于追踪层，定义单轮跟踪数据和记录步骤的共享容器。
+// 并行专家共享一个追踪，记录与读取同一轮数据时由容器同步，不参与业务判断。
 
 package tracing
 
 import (
 	"context"
+	"sync"
 	"time"
 )
 
@@ -36,6 +38,7 @@ type TraceSpan struct {
 
 // TurnTrace 是一次对话轮次的顶层追踪记录。
 type TurnTrace struct {
+	mu          sync.RWMutex
 	TraceID     string         `json:"trace_id"`
 	SessionID   string         `json:"session_id"`
 	TurnType    string         `json:"turn_type"`
@@ -50,8 +53,12 @@ type TurnTrace struct {
 	otelBridge  otelBridge
 }
 
-// AddSpan 向追踪追加一个子 span。
-func (t *TurnTrace) AddSpan(s TraceSpan) { t.Spans = append(t.Spans, s) }
+// AddSpan 向追踪追加一个已结束的步骤，保留并行专家各自的记录。
+func (t *TurnTrace) AddSpan(s TraceSpan) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.Spans = append(t.Spans, s)
+}
 
 // stepLabel 根据 span 名称返回用户可读的中文标签。
 func stepLabel(name string) string {

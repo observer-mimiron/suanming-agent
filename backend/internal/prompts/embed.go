@@ -1,4 +1,4 @@
-// Package prompts 通过 go:embed 将领域专家的系统提示词嵌入二进制，
+// Package prompts 通过 go:embed 将领域专家的系统提示词和任务消息模板嵌入二进制，
 // 避免运行时 os.ReadFile 的 cwd 依赖，runtime 和 test 行为一致。
 //
 // 新增 specialist 提示词时：
@@ -20,6 +20,11 @@ var BaziMethodologyCharterInstruction string
 
 //go:embed bazi_evidence_planner.md
 var BaziEvidencePlannerInstruction string
+
+// BaziStageTaskTemplate 是八字结构化调用共用的任务消息模板。
+//
+//go:embed bazi_stage_task.md
+var BaziStageTaskTemplate string
 
 //go:embed bazi_static_synthesis.md
 var BaziStaticSynthesisInstruction string

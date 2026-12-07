@@ -147,14 +147,14 @@ func graphFailureFromBaziGraph(failure bazigraph.Failure) graphFailure {
 	}
 }
 
-// runBaziDomainGraph is the runtime entrypoint for the specialist-owned graph.
-func (e *Executor) runBaziDomainGraph(ctx context.Context, sink EventSink, view *specialists.SessionView, question string) (bazigraph.Result, error) {
-	if view == nil {
+// runBaziDomainGraph 将本轮已确认的问题、分题范围和资料送入同一张有界图。
+func (e *Executor) runBaziDomainGraph(ctx context.Context, sink EventSink, req specialists.Request) (bazigraph.Result, error) {
+	if req.Session == nil {
 		return bazigraph.Result{}, fmt.Errorf("bazi graph requires session view")
 	}
-	ctx = withBaziGraphRuntime(ctx, &baziGraphRuntime{Executor: e, Session: view, Sink: sink})
+	ctx = withBaziGraphRuntime(ctx, &baziGraphRuntime{Executor: e, Session: req.Session, Sink: sink})
 	payload := &baziInternalGraphState{
-		Question: question, Phase: baziPhaseAnalysisPlan, MaxRunSteps: bazigraph.MaxRunSteps,
+		Question: req.UserMessage, TopicOnly: req.BaziTopicOnly, ReadingScope: req.BaziReadingScope, Phase: baziPhaseAnalysisPlan, MaxRunSteps: bazigraph.MaxRunSteps,
 		RecoveryState: baziRecoveryStateClean, RepairState: repair.NewState(),
 	}
 	result, err := bazigraph.Run(ctx, e.baziGraphDeps(), &bazigraph.State{

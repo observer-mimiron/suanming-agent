@@ -1,6 +1,5 @@
-// This file belongs to the trace projection layer.
-// It owns run-inspection projection for this package.
-// It projects runtime evidence; it must not change execution decisions.
+// 本文件属于追踪投影层，负责把一轮的步骤与诊断投影为可展示的运行记录。
+// 读取保持同一视图，不影响专家执行。
 package tracing
 
 import (
@@ -78,6 +77,11 @@ var runInspectionAttrWhitelist = map[string]struct{}{
 	"bazi.internal_graph.path":           {},
 	"bazi.internal_graph.recovery_state": {},
 	"bazi.static.source":                 {},
+	"budget.chat_requests":               {},
+	"budget.usage_reports":               {},
+	"budget.input_tokens":                {},
+	"budget.cached_input_tokens":         {},
+	"budget.output_tokens":               {},
 	"conversation_intent":                {},
 	"degrade_reason":                     {},
 	"degraded":                           {},
@@ -148,6 +152,8 @@ func (t *TurnTrace) BuildRunInspection() RunInspection {
 	if t == nil {
 		return RunInspection{Status: "error", Summary: RunSummary{InspectionText: "追踪为空，无法生成运行诊断。"}}
 	}
+	t.mu.RLock()
+	defer t.mu.RUnlock()
 
 	runtime := buildRuntimeMeta(t)
 	spans := make([]RunSpan, 0, len(t.Spans))
@@ -187,6 +193,7 @@ func (t *TurnTrace) BuildRunInspection() RunInspection {
 	}
 }
 
+// buildRunSummary 区分已记录的交付状态和仍需阅读正文判断的回答质量。
 func buildRunSummary(t *TurnTrace, runtime map[string]any, diagnostics []RunDiagnostic) RunSummary {
 	summary := RunSummary{}
 	if v, ok := stringFromMap(runtime, "primary_domain"); ok {
@@ -216,6 +223,10 @@ func buildRunSummary(t *TurnTrace, runtime map[string]any, diagnostics []RunDiag
 		summary.InspectionText = first.Title
 		return summary
 	}
+	if snapshot, ok := executionSnapshotFromTrace(t); ok && len(snapshot.Assignments) > 0 {
+		summary.InspectionText = "本轮任务已记录，回答是否切题需结合正文判断。"
+		return summary
+	}
 	summary.InspectionText = "本轮运行未发现确定性异常。"
 	return summary
 }
@@ -234,10 +245,23 @@ func firstActionableDiagnostic(diagnostics []RunDiagnostic) *RunDiagnostic {
 	return nil
 }
 
+// buildRunDiagnostics 同时检查运行错误与逐项交付缺口，正常补资料不记作失败。
 func buildRunDiagnostics(t *TurnTrace, spans []RunSpan) []RunDiagnostic {
 	b := runDiagnosticBuilder{seen: map[string]struct{}{}}
 	attrs := filterRunInspectionAttrs(t.Attributes)
 	attrs = mergeAttrMaps(attrs, buildRuntimeMeta(t))
+
+	if snapshot, ok := executionSnapshotFromTrace(t); ok {
+		var evidence []string
+		for _, part := range snapshot.Assignments {
+			if part.State == "partial" || part.State == "failed" || part.State == "blocked" && part.Reason != "profile" && part.Reason != "subject" {
+				evidence = append(evidence, fmt.Sprintf("%s %s %s (%s)", part.PartID, part.Domain, part.State, part.Reason))
+			}
+		}
+		if len(evidence) > 0 {
+			b.add(RunDiagnostic{Severity: "warn", Stage: "agent", Code: "assignment.incomplete", Title: "本轮有问题未能给出可核实的回答。", Evidence: evidence, NextAction: "查看对应问题、专家回复和核验结果。"})
+		}
+	}
 
 	if attrString(attrs, "decision_source") == "cheap_followup_reuse" {
 		b.add(RunDiagnostic{
@@ -433,6 +457,9 @@ func buildRuntimeMeta(t *TurnTrace) map[string]any {
 		return nil
 	}
 	meta := map[string]any{}
+	if len(snapshot.Assignments) > 0 {
+		meta["assignments"] = snapshot.Assignments
+	}
 	if snapshot.PrimaryDomain != "" {
 		meta["primary_domain"] = snapshot.PrimaryDomain
 	}

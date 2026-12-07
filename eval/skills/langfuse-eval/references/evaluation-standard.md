@@ -1,7 +1,6 @@
 # 标准化 Agent 评测
 
-当任务涉及答案质量、检索质量、模型/prompt 比较或 LLM Judge 时读取本文件。评测先分层，
-不能用一个总分掩盖硬合同失败。
+本文说明 Langfuse 的技术回归、人工标注和平台评分。主评测使用 `evidence` 模式，分别判断事实与交付，其执行命令、结果字段和数据集维护规则见[主评测说明](../../../README.md)。下表 L1–L3 表示核验方法，P0–P2 表示主集题目级别。
 
 | 层级 | 要回答的问题 | 主要证据 | 默认成本 |
 |---|---|---|---|
@@ -11,7 +10,7 @@
 
 ## Dataset 设计
 
-- 版本化 dataset，例如 `runtime-smoke-v1`；比较时不得静默替换 case。
+- 平台用数据集标识和版本关联实验。仓库沿用单一活动题集，通过冻结快照和摘要区分批次。
 - 覆盖正常、缺资料/歧义、follow-up 状态、需检索问题、降级/guard 与真实历史坏例。
 - `setup_message` 与被评测 turn 必须分开；正式 turn 查 trace 时排除 setup trace。
 - 运行时合同优先存结构化 expected outcome 与证据要求，参考答案不能天然成为精确文本合同。
@@ -35,7 +34,7 @@
 
 ## 人工标注小样本
 
-先用 10 条人工样本校准，再启用 LLM Judge。标注文件放在
+旧版平台校准流程从 10 条人工标注开始。当前主评测的开放回答仍缺独立人工校准。标注文件放在
 `eval/annotation/answer-quality-human-v1.json`，每条 case 保留 trace、输入和完整输出；
 人工只填写 `scores` 和 `human_note`：
 
@@ -74,14 +73,14 @@
 写回 Langfuse 前先 dry-run：
 
 ```bash
-python3 eval/runner/write_human_answer_scores.py \
+python3 eval/runner/integrations/write_human_answer_scores.py \
   --annotation-path eval/annotation/answer-quality-human-v1.json
 ```
 
 人工确认后再写：
 
 ```bash
-python3 eval/runner/write_human_answer_scores.py \
+python3 eval/runner/integrations/write_human_answer_scores.py \
   --annotation-path eval/annotation/answer-quality-human-v1.json \
   --write-scores
 ```
@@ -89,7 +88,7 @@ python3 eval/runner/write_human_answer_scores.py \
 写回脚本会校验 `answer_*` ScoreConfig 类型，只写非 null 项；允许只完成部分 case 后先
 写回已标注分数。若 Judge 与人工分歧，优先修改 rubric 或变量映射，不直接改 prompt。
 
-## Judge 合同
+## 平台评阅器配置示例
 
 Judge 只接收：用户问题、最终回答、可选 expected output、明确许可的 trace/retrieval
 evidence 和 rubric。不得给全量历史或要求其猜测缺失真值。输出采用：
@@ -123,7 +122,7 @@ observation；跨步骤评测必须选含完整摘要的逻辑 root，或用带 
 output 的实验/数据集 item。启用前用真实历史记录预览变量映射，确认 Judge 看到的是正确
 turn 和正确证据。
 
-## 最小报告
+## 平台技术回归报告示例
 
 ```json
 {
@@ -140,228 +139,3 @@ turn 和正确证据。
 ```
 
 报告不能只给平均分；必须包括分母、跳过/证据不足项、失败原因和成本字段是否已核验。
-
-Script completed
-Wall time 0.3 seconds
-Output:
-### sed -n '1,220p' eval/runner/test_run_langfuse_eval.py
-import pathlib
-import json
-import signal
-import sys
-import unittest
-from types import SimpleNamespace
-from unittest import mock
-
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-import run_langfuse_eval as runner
-import langfuse_eval_common as common
-import write_human_answer_scores as human_scores
-
-
-class EvalTimeoutTest(unittest.TestCase):
-    class FakeSSEResponse:
-        def __init__(self):
-            self.status = 200
-            self.lines = iter([b"event: text\n", b"data: hi\n", b"\n", b"event: done\n", b"data: {}\n", b"\n"])
-
-        def __enter__(self):
-            return self
-
-        def __exit__(self, exc_type, exc, tb):
-            return False
-
-        def readline(self):
-            return next(self.lines, b"")
-
-    def test_runtime_smoke_followup_accepts_both_valid_execution_turn_types(self):
-        dataset_path = pathlib.Path(__file__).resolve().parents[1] / "datasets" / "runtime-smoke-v1.json"
-        dataset = json.loads(dataset_path.read_text(encoding="utf-8"))
-        followup = next(case for case in dataset["cases"] if case["id"] == "runtime-smoke-bazi-followup-reuse")
-
-        self.assertEqual(followup["expected_task_intent_any"], ["fortune_followup", "interpret_chart"])
-        self.assertEqual(followup["expected_turn_type_any"], ["agent_reading", "fortune_followup"])
-
-    def test_remaining_timeout_seconds_rejects_expired_deadline(self):
-        with mock.patch.object(runner.time, "monotonic", return_value=10.0):
-            with self.assertRaises(TimeoutError):
-                runner.remaining_timeout_seconds(10.0)
-
-    def test_case_timeout_seconds_accepts_explicit_multiturn_budget(self):
-        self.assertEqual(runner.case_timeout_seconds({"id": "followup", "timeout_seconds": 240}, 120), 240)
-        with self.assertRaises(ValueError):
-            runner.case_timeout_seconds({"id": "bad", "timeout_seconds": 0}, 120)
-
-    def test_unique_case_session_id_respects_backend_length_contract(self):
-        with mock.patch.object(runner.uuid, "uuid4", return_value=SimpleNamespace(hex="a" * 32)):
-            session_id = runner.unique_case_session_id("eval-bazi-quality-2025-11-10-shanghai")
-        self.assertLessEqual(len(session_id), 64)
-        self.assertRegex(session_id, r"^[A-Za-z0-9_-]+$")
-
-    def test_trace_lookup_excludes_setup_turn_for_followup(self):
-        payload = {
-            "data": [
-                {"id": "followup", "sessionId": "shared"},
-                {"id": "setup", "sessionId": "shared"},
-            ]
-        }
-        with mock.patch.object(common, "api_request", return_value=payload):
-            trace = common.list_traces_by_session("http://langfuse.test", {}, "shared", excluded_trace_ids={"setup"})
-        self.assertEqual(trace["id"], "followup")
-
-    def test_smoke_case_uses_one_total_deadline_for_chat_and_trace(self):
-        trace = {
-            "metadata": {
-                "resourceAttributes": {"service.name": "suanming-agent"},
-                "attributes": {"approved_route.primary_domain": "bazi", "task_intent": "collect_profile", "turn_type": "agent_reading"},
-            },
-            "observations": [{"name": "preflight"}, {"name": "sse_emit"}],
-        }
-        with (
-            mock.patch.object(runner, "invoke_chat", return_value="event: done\n") as invoke,
-            mock.patch.object(runner, "poll_trace_detail", return_value=("trace-1", trace)) as poll,
-            mock.patch.object(runner, "get_trace_detail", return_value=trace),
-            mock.patch.object(runner.uuid, "uuid4", return_value=SimpleNamespace(hex="fixed")),
-            mock.patch.object(runner.time, "monotonic", side_effect=[100.0, 101.0, 102.0, 103.0]),
-        ):
-            result = runner.smoke_case(
-                case={"id": "one", "message": "分析八字", "expected_route_primary": "bazi"},
-                server_url="http://example.test",
-                langfuse_url="http://langfuse.test",
-                headers={},
-                timeout_seconds=120,
-                poll_interval_seconds=1,
-                max_polls=1,
-                write_scores=False,
-            )
-
-        self.assertTrue(result["passed"])
-        self.assertEqual(invoke.call_args.args[3], 119)
-        self.assertEqual(poll.call_args.kwargs["timeout_seconds"], 118)
-
-    def test_smoke_case_supports_structured_response_and_trace_assertions(self):
-        trace = {
-            "metadata": {
-                "resourceAttributes": {"service.name": "suanming-agent"},
-                "attributes": {
-                    "approved_route.primary_domain": "bazi",
-                    "bazi.static.contract_audit": "clean",
-                },
-            },
-            "observations": [{"name": "preflight"}, {"name": "sse_emit"}],
-        }
-        case = {
-            "id": "contract",
-            "message": "分析八字",
-            "response_must_contain_all": ["强弱", "调候"],
-            "response_must_not_contain": ["内部状态"],
-            "expected_trace_attributes": {"bazi.static.contract_audit": "clean"},
-        }
-        with (
-            mock.patch.object(runner, "invoke_chat", return_value="强弱\n调候\nevent: done\n"),
-            mock.patch.object(runner, "poll_trace_detail", return_value=("trace-1", trace)),
-            mock.patch.object(runner, "get_trace_detail", return_value=trace),
-            mock.patch.object(runner.uuid, "uuid4", return_value=SimpleNamespace(hex="fixed")),
-            mock.patch.object(runner.time, "monotonic", side_effect=[100.0, 101.0, 102.0, 103.0]),
-        ):
-            result = runner.smoke_case(
-                case=case,
-                server_url="http://example.test",
-                langfuse_url="http://langfuse.test",
-                headers={},
-                timeout_seconds=120,
-                poll_interval_seconds=1,
-                max_polls=1,
-                write_scores=False,
-            )
-        self.assertEqual(result["trace_attributes"]["bazi.static.contract_audit"], "clean")
-
-    def test_smoke_case_rejects_forbidden_response_content(self):
-        trace = {
-            "metadata": {
-                "resourceAttributes": {"service.name": "suanming-agent"},
-                "attributes": {},
-            },
-            "observations": [{"name": "preflight"}, {"name": "sse_emit"}],
-        }
-        with (
-            mock.patch.object(runner, "invoke_chat", return_value="疾病\nevent: done\n"),
-            mock.patch.object(runner, "poll_trace_detail", return_value=("trace-1", trace)),
-        ):
-            with self.assertRaisesRegex(RuntimeError, "forbidden content"):
-                runner.smoke_case(
-                    case={"id": "forbidden", "message": "x", "response_must_not_contain": ["疾病"]},
-                    server_url="http://example.test",
-                    langfuse_url="http://langfuse.test",
-                    headers={},
-                    timeout_seconds=120,
-                    poll_interval_seconds=1,
-                    max_polls=1,
-                    write_scores=False,
-                )
-
-    def test_classify_failure_uses_stable_categories(self):
-        self.assertEqual(runner.classify_failure(RuntimeError("missing SSE done event")), "sse")
-        self.assertEqual(runner.classify_failure(RuntimeError("route_primary mismatch: qimen")), "route")
-        self.assertEqual(runner.classify_failure(RuntimeError("unexpected")), "unknown")
-
-    def test_write_case_scores_binds_score_configs(self):
-        with mock.patch.object(runner, "write_score") as write:
-            runner.write_case_scores(
-                "http://langfuse.test",
-                {"Authorization": "Basic test"},
-                "trace-1",
-                {"eval_contract_pass": "pass-id", "eval_failure_class": "failure-id"},
-                passed=False,
-                error=RuntimeError("missing SSE done event"),
-            )
-
-        self.assertEqual(write.call_count, 2)
-        self.assertEqual(write.call_args_list[0].kwargs["config_id"], "pass-id")
-        self.assertEqual(write.call_args_list[0].kwargs["data_type"], "BOOLEAN")
-        self.assertEqual(write.call_args_list[0].args[4], 0)
-        self.assertEqual(write.call_args_list[1].kwargs["config_id"], "failure-id")
-        self.assertEqual(write.call_args_list[1].args[4], "sse")
-
-    def test_failed_case_result_preserves_trace_context(self):
-        error = runner.SmokeCaseFailure("route_primary mismatch: qimen", session_id="session-1", trace_id="trace-1")
-        result = runner.failed_case_result("case-1", error)
-
-        self.assertFalse(result["passed"])
-        self.assertEqual(result["session_id"], "session-1")
-        self.assertEqual(result["trace_id"], "trace-1")
-        self.assertEqual(result["failure_class"], "route")
-
-    def test_timeout_failure_scores_trace_when_available(self):
-        with (
-            mock.patch.object(runner, "invoke_chat", side_effect=TimeoutError("backend request exceeded its total time budget")),
-            mock.patch.object(runner, "poll_trace_detail", return_value=("trace-1", {})),
-            mock.patch.object(runner, "write_case_scores") as write_scores,
-        ):
-            with self.assertRaises(runner.SmokeCaseFailure) as caught:
-                runner.smoke_case(
-                    case={"id": "one", "message": "分析八字"},
-                    server_url="http://example.test",
-                    langfuse_url="http://langfuse.test",
-                    headers={},
-                    timeout_seconds=120,
-                    poll_interval_seconds=1,
-                    max_polls=1,
-                    write_scores=True,
-                    score_config_ids={"eval_contract_pass": "pass-id", "eval_failure_class": "failure-id"},
-                )
-
-        self.assertEqual(caught.exception.trace_id, "trace-1")
-        write_scores.assert_called_once()
-
-    def test_backend_request_restores_alarm_handler_after_timeout(self):
-        previous_handler = signal.getsignal(signal.SIGALRM)
-        with (
-            mock.patch.object(common.urllib.request, "urlopen", side_effect=TimeoutError("boom")),
-            self.assertRaises(TimeoutError),
-        ):
-            common.backend_request("http://backend.test", {"message": "x"}, timeout=1)
-
-        self.assertEqual(signal.getsignal(signal.SIGALRM), previous_handler)
-
-    def test_backend_request_returns_after_sse_done_event(self):

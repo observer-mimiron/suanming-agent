@@ -5,6 +5,7 @@ package tracing
 import (
 	"context"
 	"fmt"
+
 	"os"
 	"regexp"
 	"strings"
@@ -211,6 +212,9 @@ func normalizeToolSpanName(name string, input *einotool.CallbackInput) string {
 }
 
 func finishEinoCallbackSpan(ctx context.Context, err error, usage *einomodel.TokenUsage, output *einomodel.CallbackOutput) {
+	if report, ok := ctx.Value(usageReporterKey{}).(func(int, int, int)); ok && usage != nil {
+		report(usage.PromptTokens, usage.PromptTokenDetails.CachedTokens, usage.CompletionTokens)
+	}
 	span := einoSpanFromContext(ctx)
 	if span == nil {
 		return
@@ -388,4 +392,11 @@ func InstallEinoCallbackTracing() {
 	installEinoCallbackTracingOnce.Do(func() {
 		einocallbacks.AppendGlobalHandlers(NewEinoTraceCallbackHandler())
 	})
+}
+
+type usageReporterKey struct{}
+
+// WithUsageReporter 收集实际模型报告的用量；私有 worker 也只上报计数。
+func WithUsageReporter(ctx context.Context, report func(int, int, int)) context.Context {
+	return context.WithValue(ctx, usageReporterKey{}, report)
 }

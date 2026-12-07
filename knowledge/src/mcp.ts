@@ -115,10 +115,12 @@ export async function handleSearchWiki(args: {
   }));
 }
 
+/** handleRetrievePassages 在调用者的可读范围和可选术数内返回正文及原文。 */
 export async function handleRetrievePassages(args: {
   query: string;
   limit?: number | undefined;
   scope?: string | undefined;
+  domain?: string;
 }): Promise<RetrievalPassage[]> {
   const limit = args.limit ?? 10;
   const { scopeSlugs, error: scopeError } = await resolveScopeSlugs(
@@ -139,7 +141,7 @@ export async function handleRetrievePassages(args: {
         (entry) => !isAgentScopedType(entry.type) && !isArtifactType(entry.type),
       );
 
-  return withPageCache(() => retrievePassages(args.query, entries, limit));
+  return withPageCache(() => retrievePassages(args.query, entries, limit, true, null, args.domain));
 }
 
 export async function handleReadPage(args: {
@@ -1291,6 +1293,7 @@ export function createMcpServer(): McpServer {
       "Retrieve hybrid-ranked wiki passages for a query using BM25 plus vector similarity fusion, without synthesizing a final answer",
     inputSchema: {
       query: z.string().describe("Search query"),
+      domain: z.enum(["bazi", "qimen", "ziwei"]).optional().describe("Limit to this divination domain"),
       limit: z
         .number()
         .optional()

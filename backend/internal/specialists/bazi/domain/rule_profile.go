@@ -7,6 +7,7 @@ package domain
 // Citation 是一条可由八字规则或证据引用的古籍原文。
 type Citation struct {
 	Classic string   `json:"classic"`
+	Chapter string   `json:"chapter,omitempty"` // 来自收录章节标题；历史记录可能只有书名。
 	Quotes  []string `json:"quotes"`
 }
 

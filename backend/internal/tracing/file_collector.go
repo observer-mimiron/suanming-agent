@@ -20,24 +20,33 @@ func NewFileCollector(dir string) *FileCollector {
 	return &FileCollector{dir: dir}
 }
 
-// Save 将 TurnTrace 写入 logs/traces/{date}/{trace_id}.json 文件。
+// Save 在同目录写完并关闭文件后才发布追踪，确保并发读者只看见完整 JSON。
 func (fc *FileCollector) Save(t *TurnTrace) error {
 	if t == nil {
 		return fmt.Errorf("nil trace")
 	}
 	dateDir := fc.dir + "/" + t.StartedAt.Format("2006-01-02")
-	os.MkdirAll(dateDir, 0755)
+	if err := os.MkdirAll(dateDir, 0755); err != nil {
+		return err
+	}
 	path := dateDir + "/" + t.TraceID + ".json"
 
-	f, err := os.Create(path)
+	f, err := os.CreateTemp(dateDir, ".trace-*.tmp")
 	if err != nil {
 		return err
 	}
-	defer f.Close()
+	defer os.Remove(f.Name())
 
 	enc := json.NewEncoder(f)
 	enc.SetIndent("", "  ")
 	if err := enc.Encode(t); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(f.Name(), path); err != nil {
 		return err
 	}
 	log.Printf("[tracing] trace saved: %s", path)

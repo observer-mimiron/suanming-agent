@@ -1,4 +1,5 @@
 // Package container 实现依赖注入容器，按依赖顺序组装所有顶层组件（配置、LLM 客户端、工具注册表、会话存储、编排器等）。
+// 领域约束由注册的专员执行，容器只负责连接相应依赖。
 package container
 
 import (
@@ -247,11 +248,11 @@ func BuildContainer() *Container {
 			Executor: executor,
 		},
 	})
-	sr.Register(qimenAdapter.GetConfig(), &appRuntime.ADKSpecialistRunner{
+	sr.Register(qimenAdapter.GetConfig(), qimenAdapter.Runner{Interpreter: &appRuntime.ADKSpecialistRunner{
 		Domain:   "qimen",
 		Config:   qimenAdapter.GetConfig(),
 		Executor: executor,
-	})
+	}})
 	sr.Register(ziweiAdapter.GetConfig(), &appRuntime.ADKSpecialistRunner{
 		Domain:   "ziwei",
 		Config:   ziweiAdapter.GetConfig(),

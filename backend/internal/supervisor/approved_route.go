@@ -6,6 +6,7 @@ package supervisor
 
 import (
 	"context"
+	"errors"
 	"log"
 	"regexp"
 	"strconv"
@@ -21,8 +22,11 @@ import (
 var (
 	explicitBirthClockPattern = regexp.MustCompile(`(?:^|[^0-9])([01]?\d|2[0-3])\s*(?:点|时|:|：)\s*([0-5]?\d)\s*分?`)
 	explicitBirthDatePattern  = regexp.MustCompile(`(\d{4})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*[日号]?`)
+	explicitBirthBranch       = regexp.MustCompile(`(?:早子|晚子|[子丑寅卯辰巳午未申酉戌亥])时`)
 	explicitBirthplacePattern = regexp.MustCompile(`[男女]\s*([一-龥]{2,8})\s*$`)
 	bareNumericReplyPattern   = regexp.MustCompile(`^[0-9]+$`)
+	chartTopicExitPattern     = regexp.MustCompile(`(?:不想|不要|不用|不必|无需|别|不)(?:接着|继续|再)?(?:看|聊|谈|用|分析|解读|讨论)?(?:我的|这张)?(?:命盘|命理|排盘|算命|占卜|术数)|(?:换|聊)(?:一?[个件点])?(?:(?:[与跟和]命理)?(?:完全)?(?:无关|不相关)|日常|生活)的?(?:话题|事(?:情)?)`)
+	chartQuestionPattern      = regexp.MustCompile(`命盘|命理|本命|排盘|占卜|算命|起局|起卦|问事|择日|择时|运势|财运|事业运|大运|流年|命宫|日主|四柱|用神`)
 )
 
 // Approve 是 supervisor 的外部入口：决策 → 策略应用 → 规范化，返回可直接执行的路由。
@@ -32,9 +36,18 @@ var (
 //  2. policy.Apply：将 SupervisorDecision 转换为 ApprovedRoute，注入策略默认值
 //  3. normalizeApprovedRoute：基于当前会话状态做 supervisor-owned 的确定性修正
 //
-// 即使 Decide 返回 error（降级回退），也会返回一个保守的 ApprovedRoute 而非 nil，
-// 确保 orchestrator 始终有可执行的路由。
+// 可恢复的格式问题可返回保守路由及 error。模型服务不可用且无决策时返回空路由及 error，
+// 此时不会再发起出生资料补抽或安排领域执行。
 func (c *Client) Approve(ctx context.Context, msg string, st *state.SessionState) (policy.ApprovedRoute, error) {
+	if r, ok := pendingDetails(msg, st); ok {
+		return r, nil
+	}
+	if route, ok := declaredFieldRoute(msg, st); ok {
+		return route, nil
+	}
+	if first, ok := bareBaziReading(msg, st); ok {
+		return first, nil
+	}
 	if route, ok := c.tryCheapFollowupRoute(msg, st); ok {
 		sp := tracing.SpanFromContext(ctx, "supervisor_decision", tracing.KindChain)
 		sp.SetAttribute("decision_source", "cheap_followup_reuse")
@@ -61,9 +74,147 @@ func (c *Client) Approve(ctx context.Context, msg string, st *state.SessionState
 		return route, nil
 	}
 	decision, err := c.Decide(ctx, msg, st)
+	if err != nil && decision.TaskIntent == "" {
+		return policy.ApprovedRoute{}, err
+	}
+	if !policy.IsConversationOnly(decision.ConversationIntent) && leavesChartTopic(msg) {
+		decision.ConversationIntent = "smalltalk"
+	}
+	if intent.UnknownBirthHour(msg) {
+		// 路由只提取用户给出的资料；撤回已存时辰由 runtime 在绑定对象后处理。
+		delete(decision.Slots.Profile, "hour")
+		delete(decision.Slots.Profile, "minute")
+	}
+	// 用户明确取消旧题并改问本人单字段时，模型的 cancel 不能吞掉后半句的新问题。
+	if st != nil && st.Pending != nil && decision.PendingAction == "cancel" && strings.Contains(msg, "改问") {
+		fact, subject, _ := intent.MatchNatalFact(msg, decision.Slots.Profile)
+		if fact != "" && subject == "自己" {
+			decision.PendingAction = "replace"
+		}
+	}
+	removeBackgroundPeriods(msg, &decision)
+	preserveAmbiguousCandidates(msg, &decision)
+	if st != nil && st.Pending == nil {
+		if r, ok := listedChoiceRoute(msg, decision); ok {
+			return r, err
+		}
+	}
+	if r, ok := declaredSubjectClarification(msg, st, decision); ok {
+		return r, err
+	}
+	if pronoun := ambiguousPronoun(msg, st); pronoun != "" && !policy.IsConversationOnly(decision.ConversationIntent) && decision.PendingAction != "resume" {
+		if len(decision.AnswerParts) == 0 && !needsPartList(msg, st) {
+			decision.AnswerParts = []contracts.AnswerPart{{Kind: "reading", Source: "context", Anchor: msg, Question: msg, Subjects: []string{pronoun}}}
+		}
+		for i, p := range decision.AnswerParts {
+			if p.Kind == "reading" && len(p.Subjects) < 2 && (strings.Contains(p.Anchor, pronoun) || len(p.Subjects) == 0) {
+				decision.AnswerParts[i].Subjects = []string{pronoun}
+			}
+		}
+	}
+	// 选定待答人物并重新提出具体问题时，沿用新分题，避免 resume 恢复旧问题并丢掉细化内容。
+	if (decision.PendingAction == "" || decision.PendingAction == "resume") && replacesAmbiguousPending(msg, st, decision.AnswerParts) {
+		decision.PendingAction = "replace"
+	}
 	route := policy.Apply(decision, st)
+	if st != nil && st.Pending != nil && (decision.PendingAction == "resume" || decision.PendingAction == "cancel" || decision.PendingAction == "replace") && decision.Confidence >= 0.6 {
+		route.PendingAction = decision.PendingAction
+		route.ResumePending = decision.PendingAction == "resume"
+		if route.ResumePending {
+			patch := routedProfile(msg)
+			for k, v := range patch {
+				if route.Slots.Profile == nil {
+					route.Slots.Profile = map[string]any{}
+				}
+				route.Slots.Profile[k] = v
+			}
+		}
+		if route.ResumePending || decision.PendingAction == "cancel" {
+			return route, err
+		}
+	}
+	// 多项请求的提取已失败且没有可校验的分题，不能据此声称用户少填了某个出生字段。
+	if errors.Is(err, errExtractionContract) && needsPartList(msg, st) && len(decision.AnswerParts) == 0 {
+		return policy.ApprovedRoute{}, err
+	}
+	if validationErr := groundAnswerParts(decision, msg, st); validationErr != nil {
+		route.AnswerParts = nil
+		route.NeedsClarification = true
+		route.Gate.Admitted = false
+		route.Gate.Reason = "unresolved_parts"
+		route.ClarificationQuestion = "请确认一下每个问题分别要看谁、哪一年或哪种方法。"
+		return route, nil
+	}
+	if firstBirthFieldQuery(msg, st, route) {
+		pendingAction := route.PendingAction
+		decision.AnswerParts = nil
+		route = policy.Apply(decision, st)
+		route.PendingAction = pendingAction
+	}
+	if len(route.AnswerParts) > 0 {
+		route.PartProfiles = make(map[int]map[string]any)
+		for i, p := range route.AnswerParts {
+			if p.Kind == "reading" && len(p.Subjects) == 1 {
+				if profile := declaredForSubject(msg, p.Subjects[0]); profile != nil {
+					route.PartProfiles[i] = profile
+					continue
+				}
+			}
+			if intent.ContainsBirthInfo(p.Anchor) || explicitBirthYear.MatchString(p.Anchor) || explicitBirthDatePattern.MatchString(p.Anchor) {
+				route.PartProfiles[i] = routedProfile(p.Anchor)
+			}
+		}
+		if patch := singleSubjectProfile(msg, st, route.AnswerParts, decision.Slots); len(patch) > 0 {
+			if route.PartProfiles[0] == nil {
+				route.PartProfiles[0] = patch
+			} else {
+				for key, value := range patch {
+					if _, exists := route.PartProfiles[0][key]; !exists {
+						route.PartProfiles[0][key] = value
+					}
+				}
+			}
+		}
+		return route, err
+	}
+	if policy.IsConversationOnly(route.ConversationIntent) {
+		return route, err
+	}
 	route = c.normalizeApprovedRoute(ctx, msg, st, route)
-	return route, err
+	return suspendScalarPeriod(route, msg, st), err
+}
+
+// firstBirthFieldQuery 让新会话或明确换题后的本人单项查值走既有查盘路径。
+func firstBirthFieldQuery(msg string, st *state.SessionState, route policy.ApprovedRoute) bool {
+	if st == nil || (route.PendingAction != "replace" && (st.Pending != nil || len(st.RecentTurns) != 0 || len(st.Subjects) > 1)) ||
+		len(route.AnswerParts) != 1 || !route.Gate.Admitted || route.NeedsClarification || (route.PendingAction != "" && route.PendingAction != "replace") || route.ResumePending {
+		return false
+	}
+	part := route.AnswerParts[0]
+	if part.Kind != "reading" || (part.Source != "explicit" && !(route.PendingAction == "replace" && part.Source == "context")) || len(part.Subjects) > 1 || len(explicitBirthDatePattern.FindAllStringIndex(msg, 2)) != 1 {
+		return false
+	}
+	field, subject, birth := intent.MatchNatalFact(msg, route.Slots.Profile)
+	labels := []string{subject, route.Slots.TargetSubject}
+	if route.PendingAction != "replace" {
+		labels = append(labels, st.Subject)
+	}
+	for _, label := range append(labels, part.Subjects...) {
+		switch label {
+		case "", "我", "我自己", "本人", "自己", "self":
+		default:
+			return false
+		}
+	}
+	return birth && field != "" && field.Domain() == route.PrimaryDomain
+}
+
+// leavesChartTopic 只纠正用户明确结束命理话题的请求。删去告别语后仍询问某个
+// 术数或盘面事项时，由咨询路由处理，例如“不接着看命盘，改用奇门问事”。
+func leavesChartTopic(msg string) bool {
+	rest := chartTopicExitPattern.ReplaceAllString(msg, "")
+	return rest != msg && !chartQuestionPattern.MatchString(rest) &&
+		!intent.MentionsBaziMethod(rest) && !intent.MentionsZiweiMethod(rest) && !intent.MentionsQimenMethod(rest)
 }
 
 // normalizeApprovedRoute 根据当前会话状态对 LLM 产出的路由做确定性修正。
@@ -71,7 +222,7 @@ func (c *Client) Approve(ctx context.Context, msg string, st *state.SessionState
 // supervisor 只保留前置准入层应该拥有的硬规则：
 //   - 显式术数方法偏好纠偏
 //   - 不在审批层处理对象切换；对象、资料版本和资产由 runtime resolver 绑定
-//   - 消息包含出生信息但模型漏提取时，回填 profile 并强制 collect_profile
+//   - 消息包含出生信息但模型漏提取时，回填 profile，资料齐全后只解除缺资料的澄清
 //
 // 依赖完整会话连续性的 task reinterpretation（如 collect_profile → amend_profile /
 // fortune_followup）已经下沉到 manager 侧，由 runtime conversation owner 统一处理。
@@ -88,8 +239,14 @@ func (c *Client) normalizeApprovedRoute(ctx context.Context, msg string, st *sta
 		c.backfillRouteProfile(ctx, msg, st, &route)
 		if routeProfileComplete(st, route.Slots.Profile) {
 			route.TaskIntent = "collect_profile"
-			route.NeedsClarification = false
-			route.ClarificationQuestion = ""
+			// 用户补齐出生资料只解决资料缺失，不能覆盖模型的其他澄清或低置信度门禁。
+			if route.Gate.Reason == "profile_incomplete" {
+				route.NeedsClarification = false
+				route.ClarificationQuestion = ""
+				route.Gate.Admitted = true
+				route.Gate.Reason = ""
+				route.Gate.ExecutionMode = "execute"
+			}
 		}
 	}
 
@@ -130,11 +287,17 @@ func normalizeBareNumericReply(msg string, st *state.SessionState, route *policy
 // normalizeExplicitBirthClock 用用户原文补齐模型遗漏的出生时分。
 // 分钟会影响接近换日边界的命盘，不能因模型漏填而丢失。
 func normalizeExplicitBirthClock(msg string, route *policy.ApprovedRoute) {
-	if route == nil {
+	if route == nil || intent.UnknownBirthHour(msg) {
 		return
 	}
 	matches := explicitBirthClockPattern.FindStringSubmatch(msg)
 	if len(matches) != 3 {
+		if branch := explicitBirthBranch.FindString(msg); branch != "" {
+			if route.Slots.Profile == nil {
+				route.Slots.Profile = map[string]any{}
+			}
+			route.Slots.Profile["hour"] = branch
+		}
 		return
 	}
 	hour, hourErr := strconv.Atoi(matches[1])
@@ -150,8 +313,7 @@ func normalizeExplicitBirthClock(msg string, route *policy.ApprovedRoute) {
 	route.Slots.Profile["minute"] = float64(minute)
 }
 
-// applyExplicitMethodPreference 在用户明确指定术数方法时做硬性纠偏。
-// 这里只 obey 显式方法意图，不把一般语义问题扩展成 case 规则库。
+// applyRegexMethodPreference 只为低置信的标量路由补全明确方法，由本轮范围决定实际专家。
 func applyRegexMethodPreference(msg string, route *policy.ApprovedRoute) {
 	trimmed := strings.TrimSpace(msg)
 	if trimmed == "" || route == nil {
@@ -161,10 +323,6 @@ func applyRegexMethodPreference(msg string, route *policy.ApprovedRoute) {
 	case intent.MentionsZiweiMethod(trimmed):
 		route.PrimaryDomain = "ziwei"
 		route.SecondaryDomains = removeDomain(route.SecondaryDomains, "ziwei")
-		// 铁律：紫微必须结合八字
-		if !hasDomain(route.SecondaryDomains, "bazi") {
-			route.SecondaryDomains = append(route.SecondaryDomains, "bazi")
-		}
 		route.PolicyHints.QimenMode = "none"
 		route.PolicyHints.NeedsQimen = false
 		if route.PolicyHints.ProfileRequirement == "" {
@@ -187,10 +345,27 @@ func applyRegexMethodPreference(msg string, route *policy.ApprovedRoute) {
 	}
 }
 
-// applyConsultationContract maps user-visible semantics to the frozen route contract.
-// Timing words alone stay on the period-fortune path and never add qimen.
+// applyConsultationContract 按所问事项确定咨询类型，再独立核对所需专家及安全边界。
 func applyConsultationContract(msg string, st *state.SessionState, route *policy.ApprovedRoute) {
 	if route == nil {
+		return
+	}
+	// 专题明确排除岁运时，模型即使把排除的时间填入槽位，也应尊重原话。另问的年份仍优先。
+	if route.PrimaryDomain == "bazi" && route.Slots.TimeScope != "" {
+		active := intent.WithoutExcludedNatalTiming(msg)
+		if active != msg && intent.NatalTopicOnly(active, route.PolicyHints.BaziTopicOnly) {
+			route.Slots.TimeScope = ""
+		}
+	}
+	// 用户明确在问奇门事件时，路由模型偶尔仍给出“直接提供八字四柱”的任务标签。
+	// 先对齐任务，再生成问事案例，否则预填充会等待一张没有归属对象的盘。
+	if route.PrimaryDomain == "qimen" && route.TaskIntent == "direct_bazi" &&
+		intent.MentionsQimenMethod(msg) && consultationKindForMessage(msg, *route) == contracts.ConsultationKindEventQuestion {
+		route.TaskIntent = "interpret_chart"
+	}
+	// 方法与具体事件冲突即使与出生资料同句也需要保留，不依赖资料收集阶段。
+	if isUnsupportedConsultationCombination(msg) {
+		markConsultationClarification(route)
 		return
 	}
 	// 四值分类只属于已准入的咨询执行轮次；资料收集、修订、直答和澄清
@@ -200,11 +375,6 @@ func applyConsultationContract(msg string, st *state.SessionState, route *policy
 		route.ConsultationKind = ""
 		return
 	}
-	if isUnsupportedConsultationCombination(msg) {
-		markConsultationClarification(route)
-		return
-	}
-
 	kind := consultationKindForMessage(msg, *route)
 	route.ConsultationKind = kind
 	switch kind {
@@ -221,28 +391,23 @@ func applyConsultationContract(msg string, st *state.SessionState, route *policy
 			route.Gate.Reason = ""
 			route.Gate.ExecutionMode = "execute"
 		}
-	case contracts.ConsultationKindHealthRisk:
-		route.PrimaryDomain = "bazi"
-		route.SecondaryDomains = []string{"ziwei"}
-		route.PolicyHints.QimenMode = "none"
-		route.PolicyHints.NeedsQimen = false
-		route.PolicyHints.ProfileRequirement = "full"
-	case contracts.ConsultationKindPeriodFortune:
-		route.PrimaryDomain = "bazi"
-		route.SecondaryDomains = []string{"ziwei"}
-		route.PolicyHints.QimenMode = "none"
-		route.PolicyHints.NeedsQimen = false
-		route.PolicyHints.ProfileRequirement = "full"
-	case contracts.ConsultationKindNatalChart:
-		if intent.MentionsZiweiMethod(msg) {
-			route.PrimaryDomain = "ziwei"
-		} else if intent.MentionsBaziMethod(msg) {
-			route.PrimaryDomain = "bazi"
+	case contracts.ConsultationKindHealthRisk, contracts.ConsultationKindPeriodFortune, contracts.ConsultationKindNatalChart:
+		methods := natalMethodsForQuestion(msg, st, route.PrimaryDomain)
+		if len(methods) == 0 {
+			route.NeedsClarification = true
+			route.ClarificationQuestion = "这两种方法都已排除。你想了解哪个问题，或者换一种方式聊？"
+			route.Gate = contracts.GateContract{Reason: "method_excluded", ExecutionMode: "clarify"}
+			return
 		}
-		route.SecondaryDomains = nil
+		route.PrimaryDomain = methods[0]
+		route.SecondaryDomains = methods[1:]
 		route.PolicyHints.QimenMode = "none"
 		route.PolicyHints.NeedsQimen = false
 		route.PolicyHints.ProfileRequirement = "full"
+		route.Gate.AllowedDomains = methods
+		if kind == contracts.ConsultationKindNatalChart && route.TaskIntent == "fortune_followup" {
+			route.PolicyHints.BaziTopicOnly = intent.NatalTopicOnly(msg, true)
+		}
 	}
 
 	if kind != contracts.ConsultationKindEventQuestion && st != nil &&
@@ -259,29 +424,32 @@ func applyConsultationContract(msg string, st *state.SessionState, route *policy
 	}
 }
 
-// consultationKindForMessage applies the frozen classification priority to one message.
+// consultationKindForMessage 按用户原话确定时期或事件；“追问”本身不代表预测时期。
 func consultationKindForMessage(msg string, route policy.ApprovedRoute) contracts.ConsultationKind {
-	trimmed := strings.TrimSpace(msg)
+	trimmed := strings.TrimSpace(intent.SelfQuestionAfterOtherContext(msg))
 	if isUnsupportedConsultationCombination(trimmed) {
 		return ""
 	}
 	switch {
-	case isEventQuestion(trimmed):
+	case intent.IsEventQuestion(trimmed):
 		return contracts.ConsultationKindEventQuestion
-	case mentionsHealthRisk(trimmed):
+	case intent.MentionsHealthRisk(trimmed):
 		return contracts.ConsultationKindHealthRisk
+	case intent.NatalTopicOnly(trimmed, route.PolicyHints.BaziTopicOnly) && route.Slots.TimeScope == "":
+		return contracts.ConsultationKindNatalChart
+	case intent.ContainsTimingKeyword(intent.WithoutExcludedNatalTiming(trimmed)) || len(intent.RequestedPeriod(intent.WithoutExcludedNatalTiming(trimmed)).Years) > 0 || route.Slots.TimeScope != "" && strings.Contains(trimmed, route.Slots.TimeScope):
+		return contracts.ConsultationKindPeriodFortune
 	case isNatalChartRequest(trimmed):
 		return contracts.ConsultationKindNatalChart
-	case intent.ContainsTimingKeyword(trimmed):
-		return contracts.ConsultationKindPeriodFortune
+	case route.TaskIntent == "fortune_followup":
+		// 追问只说明它延续会话。没有期间依据时，不能把本命问题变成流年预测。
+		return contracts.ConsultationKindNatalChart
 	case policy.ValidConsultationKind(route.ConsultationKind):
 		return route.ConsultationKind
 	case route.PrimaryDomain == "qimen":
 		return contracts.ConsultationKindEventQuestion
 	case route.PrimaryDomain == "ziwei" || route.TaskIntent == "interpret_chart":
 		return contracts.ConsultationKindNatalChart
-	case route.TaskIntent == "fortune_followup":
-		return contracts.ConsultationKindPeriodFortune
 	default:
 		return ""
 	}
@@ -291,10 +459,10 @@ func consultationKindForMessage(msg string, route policy.ApprovedRoute) contract
 // methods attached to concrete events before any route method preference applies.
 func isUnsupportedConsultationCombination(msg string) bool {
 	trimmed := strings.TrimSpace(msg)
-	if isEventQuestion(trimmed) && mentionsHealthRisk(trimmed) {
+	if intent.IsEventQuestion(trimmed) && intent.MentionsHealthRisk(trimmed) {
 		return true
 	}
-	return isEventQuestion(trimmed) &&
+	return intent.IsEventQuestion(trimmed) &&
 		(intent.MentionsBaziMethod(trimmed) || intent.MentionsZiweiMethod(trimmed)) &&
 		!intent.MentionsQimenMethod(trimmed)
 }
@@ -317,46 +485,6 @@ func markConsultationClarification(route *policy.ApprovedRoute) {
 func isNatalChartRequest(msg string) bool {
 	return (intent.ContainsExplicitDivinationAction(msg) || strings.Contains(msg, "命盘") || strings.Contains(msg, "排盘")) &&
 		(intent.MentionsBaziMethod(msg) || intent.MentionsZiweiMethod(msg))
-}
-
-// isEventQuestion recognizes a concrete event or qimen question.
-func isEventQuestion(msg string) bool {
-	for _, marker := range []string{"面试", "签约", "谈合作", "出行", "择时", "择日", "起局", "问事", "这件事", "能否成", "要不要"} {
-		if strings.Contains(msg, marker) {
-			return true
-		}
-	}
-	if strings.Contains(msg, "合作") {
-		for _, marker := range []string{"这次", "此次", "项目", "谈", "能否", "能不能", "是否", "成不成"} {
-			if strings.Contains(msg, marker) {
-				return true
-			}
-		}
-	}
-	if intent.MentionsQimenMethod(msg) && !intent.ContainsTimingKeyword(msg) {
-		return true
-	}
-	// 没有出生资料时，“今天/此刻运气如何”是本时刻问事，不应先走
-	// 需要完整命盘的阶段运势路径；本月/今年/最近仍由 period_fortune 处理。
-	if !intent.HasTimingFocus(msg) {
-		return false
-	}
-	for _, marker := range []string{"今天", "今日", "此刻", "现在", "当前"} {
-		if strings.Contains(msg, marker) {
-			return true
-		}
-	}
-	return false
-}
-
-// mentionsHealthRisk recognizes the broad health-risk category for the safety profile.
-func mentionsHealthRisk(msg string) bool {
-	for _, marker := range []string{"健康", "身体", "生病", "疾病", "就医", "检查"} {
-		if strings.Contains(msg, marker) {
-			return true
-		}
-	}
-	return false
 }
 
 // applyExplicitMethodPreference 在用户显式指定术数方法时做主领域纠偏。
@@ -408,9 +536,6 @@ func (c *Client) applyExplicitMethodPreference(ctx context.Context, msg string, 
 func applyMethodPolicyHints(method string, route *policy.ApprovedRoute) {
 	switch method {
 	case "ziwei":
-		if !hasDomain(route.SecondaryDomains, "bazi") {
-			route.SecondaryDomains = append(route.SecondaryDomains, "bazi")
-		}
 		route.PolicyHints.QimenMode = "none"
 		route.PolicyHints.NeedsQimen = false
 		if route.PolicyHints.ProfileRequirement == "" {
@@ -438,7 +563,7 @@ func (c *Client) backfillRouteProfile(ctx context.Context, msg string, st *state
 		route.Slots.Profile = make(map[string]any)
 	}
 	mergeExplicitBirthProfile(msg, route.Slots.Profile)
-	if routeProfileComplete(st, route.Slots.Profile) {
+	if intent.UnknownBirthHour(msg) || routeProfileComplete(st, route.Slots.Profile) {
 		return
 	}
 
@@ -478,7 +603,7 @@ func mergeExplicitBirthProfile(msg string, profile map[string]any) {
 		}
 	}
 	if _, exists := profile["birthplace"]; !exists {
-		if matches := explicitBirthplacePattern.FindStringSubmatch(strings.TrimSpace(msg)); len(matches) == 2 {
+		if matches := explicitBirthplacePattern.FindStringSubmatch(strings.TrimRight(strings.TrimSpace(msg), "。.!！?？;；")); len(matches) == 2 {
 			profile["birthplace"] = matches[1]
 		}
 	}

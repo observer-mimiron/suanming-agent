@@ -1,0 +1,34 @@
+{
+  "name": "supervisor-answer-baseline-v1",
+  "version": "1",
+  "description": "合成资料的聊天入口回放，核对对象澄清、单题背景、双专家综合和查值。输出需结合原问人工复核，不以关键词通过代替质量验收。",
+  "cases": [
+    {
+      "id": "ambiguous-daughters",
+      "message": "家里两个女儿，老大叫小麦，老二叫豆豆。我想看看她明年的学业，得先给你什么资料？",
+      "include_response": true,
+      "sse_must_not_emit_error": true
+    },
+    {
+      "id": "single-context",
+      "setup_message": "八字 1990年6月15日10点20分 女 北京",
+      "message": "我最近第一次带新人，工作总忍不住自己接回来。请用八字看看我带人有什么容易踩的坑，说人话。",
+      "include_response": true,
+      "sse_must_not_emit_error": true
+    },
+    {
+      "id": "cross-expert-advice",
+      "setup_message": "八字 1990年6月15日10点20分 女 北京",
+      "message": "我最近第一次带新人，工作总忍不住自己接回来。能用八字和紫微分别看看，我带人有什么容易踩的坑？最后给我一条明天就能试的建议。说人话就行。",
+      "include_response": true,
+      "sse_must_not_emit_error": true
+    },
+    {
+      "id": "single-fact",
+      "setup_message": "八字 1990年6月15日10点20分 女 北京",
+      "message": "我的日主是什么？只回答这个问题。",
+      "include_response": true,
+      "sse_must_not_emit_error": true
+    }
+  ]
+}

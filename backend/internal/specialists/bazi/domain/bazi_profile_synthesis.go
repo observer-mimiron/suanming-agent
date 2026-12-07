@@ -16,7 +16,7 @@ const (
 	dynamicFlagStructureOnly             = "仅作结构观察"
 )
 
-// strengthEvidenceSummary 将确定性强弱证据压成事实摘要，不生成综合结论。
+// strengthEvidenceSummary 汇总确定性强弱证据。同类透干只计日柱以外的天干。
 func strengthEvidenceSummary(yongshen map[string]any) string {
 	strength := strings.TrimSpace(stringValue(yongshen["strength"]))
 	evidence, _ := yongshen["strength_evidence"].(map[string]any)
@@ -24,12 +24,52 @@ func strengthEvidenceSummary(yongshen map[string]any) string {
 	pressure := intValue(evidence["pressure_score"])
 	month := intValue(yongshen["month_score"])
 	root := intValue(yongshen["root_count"])
-	sameElement := intValue(yongshen["same_element"])
+	visibleCompanions := max(0, intValue(yongshen["same_element"])-1)
 	generate := intValue(yongshen["generate_count"])
 	if strength == "" {
 		return "整体受力仍需保守判断。"
 	}
-	return fmt.Sprintf("日主%s；月令受力 %d，通根 %d 处，同类透干 %d，印星生扶 %d；扶身合计 %d，食伤泄身、财耗与官杀克合计 %d。", strength, month, root, sameElement, generate, support, pressure)
+	return fmt.Sprintf("日主%s；月令受力 %d，通根 %d 处，同类透干 %d，印星生扶 %d；扶身合计 %d，食伤泄身、财耗与官杀克合计 %d。", strength, month, root, visibleCompanions, generate, support, pressure)
+}
+
+// ChartStrengthEvidence 照录盘面中比劫根与印星的位置，再列出扶抑工具的计分。
+// 地支五行不能代替藏干十神，例如未藏己土能生辛金，未中并无金根。
+func ChartStrengthEvidence(input CharterInput) string {
+	var roots, resources []string
+	pillars := anyMapSlice(input.BaziResult["pillars"])
+	for i, pillar := range pillars {
+		if i >= 4 {
+			break
+		}
+		label := [...]string{"年", "月", "日", "时"}[i]
+		if god := stringValue(pillar["shiShen"]); god == "正印" || god == "偏印" {
+			if stem := stringValue(pillar["stem"]); stem != "" {
+				resources = append(resources, label+"干"+stem)
+			}
+		}
+		branch := stringValue(pillar["branch"])
+		stems, gods := stringSlice(pillar["hideGan"]), stringSlice(pillar["subShiShen"])
+		if branch == "" || len(stems) != len(gods) {
+			continue
+		}
+		for j, god := range gods {
+			position := label + "支" + branch + hiddenStemTier(j) + stems[j]
+			switch god {
+			case "比肩", "劫财":
+				roots = append(roots, position)
+			case "正印", "偏印":
+				resources = append(resources, position)
+			}
+		}
+	}
+	summary := strengthEvidenceSummary(input.Yongshen)
+	if len(roots) > 0 {
+		summary += "通根在" + strings.Join(roots, "、") + "。"
+	}
+	if len(resources) > 0 {
+		summary += "印星在" + strings.Join(resources, "、") + "。"
+	}
+	return summary
 }
 
 // anyToString 仅把动态事实载荷转换为展示文本。

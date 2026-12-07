@@ -24,7 +24,7 @@ func TestManager_ComposesFinalReplyFromSpecialistResult(t *testing.T) {
 		ManagerBrief: "focus on the user's wealth question",
 	}
 
-	reply := manager.ComposeFinalReply("wealth", result)
+	reply := manager.ComposeFinalReply(context.Background(), "wealth", result)
 	if !strings.Contains(reply, "wealth") {
 		t.Fatalf("reply = %q, want follow-up question in final reply", reply)
 	}
@@ -218,7 +218,7 @@ func TestManager_BuildExecutionPlan_ReusesCachedSingleDomainInterpretation(t *te
 				if len(messages) != 1 || !strings.Contains(messages[0].Content, "上轮解读摘要：上轮已经判断事业主线可走稳") {
 					t.Fatalf("messages = %+v, want cached interpretation in prompt", messages)
 				}
-				return "沿着上一轮结论继续看，事业主线还是以稳步推进为主。", llm.TokenUsage{}, nil
+				return `{"covered":true,"quote":"事业主线可走稳","answer":"事业主线还是以稳步推进为主。"}`, llm.TokenUsage{}, nil
 			},
 		},
 	}
@@ -313,7 +313,7 @@ func TestManager_ComposesExistingFinalTextVerbatimWhenNoManagerBrief(t *testing.
 		Summary: "This is the guarded final reply.",
 	}
 
-	reply := manager.ComposeFinalReply("wealth", result)
+	reply := manager.ComposeFinalReply(context.Background(), "wealth", result)
 	if reply != "This is the guarded final reply." {
 		t.Fatalf("reply = %q, want unchanged guarded final text", reply)
 	}
@@ -328,7 +328,7 @@ func TestManager_ComposesStructuredResultWhenSummaryMissing(t *testing.T) {
 		EvidenceSummary: "八字主轴有承接，大运支持有限但不转坏。",
 	}
 
-	reply := manager.ComposeFinalReply("事业怎么走", result)
+	reply := manager.ComposeFinalReply(context.Background(), "事业怎么走", result)
 	if !strings.Contains(reply, "整体来看，这一步可以推进。") {
 		t.Fatalf("reply = %q, want direct answer from structured result", reply)
 	}
@@ -368,7 +368,7 @@ func TestManager_ComposesCrossDomainFollowupViaSynthesis(t *testing.T) {
 		Summary: "八字看事业稳中有升\n\n紫微看感情节奏偏慢",
 	}
 
-	reply := manager.ComposeFinalReply("八字和紫微一起看下事业和感情", result)
+	reply := manager.ComposeFinalReply(context.Background(), "八字和紫微一起看下事业和感情", result)
 	if reply != "综合来看，事业以稳步推进为主，感情要慢慢磨合。" {
 		t.Fatalf("reply = %q, want synthesized final answer", reply)
 	}
@@ -389,11 +389,11 @@ func TestManager_ComposesRoleAwareOutcomesWithoutUsingSummaryOrder(t *testing.T)
 		},
 	}
 
-	reply := manager.ComposeFinalReply("本月运势如何", result)
-	if !strings.Contains(reply, "主线（primary / bazi）：\n八字主线结论") {
+	reply := manager.ComposeFinalReply(context.Background(), "本月运势如何", result)
+	if !strings.Contains(reply, "八字主判断\n八字主线结论") {
 		t.Fatalf("reply = %q, want primary role section", reply)
 	}
-	if !strings.Contains(reply, "复核（support / ziwei）：\n复核资料暂不可用") {
+	if !strings.Contains(reply, "紫微复核\n复核资料暂不可用") {
 		t.Fatalf("reply = %q, want degraded support section", reply)
 	}
 	if strings.Contains(reply, "legacy summary must not define role") {
@@ -423,12 +423,49 @@ func TestManager_RoleAwareCompositionDoesNotLetFastModelRewritePrimary(t *testin
 		},
 	}
 
-	reply := manager.ComposeFinalReply("本月运势如何", result)
-	if !strings.HasPrefix(reply, "主线（primary / bazi）：\n八字主线结论") {
+	reply := manager.ComposeFinalReply(context.Background(), "本月运势如何", result)
+	if !strings.HasPrefix(reply, "八字主判断\n八字主线结论") {
 		t.Fatalf("reply = %q, want deterministic primary anchor", reply)
 	}
-	if !strings.Contains(reply, "复核（support / ziwei）：\n紫微复核结论") {
+	if !strings.Contains(reply, "紫微复核\n紫微复核结论") {
 		t.Fatalf("reply = %q, want support section", reply)
+	}
+}
+
+func TestComparisonKeepsEvidenceWithItsDomain(t *testing.T) {
+	outcomes := []executionStepOutcome{
+		{Domain: "ziwei", Role: executionStepRoleSupport, Status: executionStepStatusReady, Result: specialists.Result{Summary: "紫微这一年的依据仍有限。"}},
+		{Domain: "bazi", Role: executionStepRolePrimary, Status: executionStepStatusReady, Result: specialists.Result{Summary: "八字提出先积累技能再决定。"}},
+	}
+	result := specialists.Result{Domain: "bazi+ziwei", DomainContextPatch: map[string]any{"execution_outcomes": outcomes}}
+	for _, test := range []struct{ name, json, want string }{
+		{"两方逐字依据", `{"relation":"different_scope","primary_id":"P1","support_id":"S1"}`, "两方的侧重点"},
+		{"拒绝交叉归属", `{"relation":"agree","primary_id":"S1","support_id":"P1"}`, "不足以判断是否存在实质分歧"},
+		{"拒绝新造句", `{"relation":"agree","primary_id":"今年必定升职","support_id":"S1"}`, "不足以判断是否存在实质分歧"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			manager := NewManager(&llm.NoopClient{GenerateFn: func(context.Context, string, []llm.Message) (string, llm.TokenUsage, error) {
+				return test.json, llm.TokenUsage{}, nil
+			}})
+			got := manager.ComposeFinalReply(context.Background(), "比较两种方法对工作方向的判断，说明分歧和无法判断之处，并给现实建议", result)
+			if !strings.Contains(got, test.want) || !strings.Contains(got, outcomes[0].Result.Summary) || !strings.Contains(got, outcomes[1].Result.Summary) {
+				t.Fatalf("unexpected comparison: %s", got)
+			}
+			if test.name == "两方逐字依据" {
+				for _, required := range []string{"共同点", "分歧", "无法确定具体岗位", "现实建议", "招聘要求"} {
+					if !strings.Contains(got, required) {
+						t.Fatalf("comparison omitted %q: %s", required, got)
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestComparisonIndexesOnlyOwnEvidence(t *testing.T) {
+	evidence, catalog := comparisonEvidence("ziwei", "S", "## 初步分析\n八字盘面完全缺失。\n- 官禄宫坐破军，倾向开拓型岗位。\n本盘不能推断实际岗位。")
+	if len(evidence) != 2 || evidence["S1"] != "官禄宫坐破军，倾向开拓型岗位。" || evidence["S2"] != "本盘不能推断实际岗位。" || strings.Contains(catalog, "八字") {
+		t.Fatalf("错误的独立依据: %v", evidence)
 	}
 }
 
@@ -443,7 +480,7 @@ func TestManager_DynamicFactsNoticeRequiresExplicitTimeScope(t *testing.T) {
 		},
 	}
 
-	reply := manager.ComposeFinalReply("事业、感情", result)
+	reply := manager.ComposeFinalReply(context.Background(), "事业、感情", result)
 	if strings.Contains(reply, "补充说明：本轮流年确定性资料当前不可用") {
 		t.Fatalf("static topic reply must not append an unrelated dynamic notice: %q", reply)
 	}

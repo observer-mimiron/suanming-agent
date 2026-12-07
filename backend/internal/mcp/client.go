@@ -1,5 +1,5 @@
-// Package mcp 实现 Model Context Protocol 客户端，用于连接知识库服务进行语义搜索。
-// 同时支持通用 MCP 搜索协议和本地知识库 REST API 两种检索方式，带自动降级。
+// Package mcp 把知识库 REST 检索结果映射成供工具使用的出处、正文与可选原文。
+// 客户端传递调用方指定的术数和取消信号，领域解释由调用方完成。
 package mcp
 
 import (
@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -73,6 +74,34 @@ type Passage struct {
 	Quote   string `json:"quote,omitempty"`
 }
 
+var chapterSource = regexp.MustCompile(`^knowledge://ref-bazi-([a-z]+)-s[0-9]{3} \(([^\n]+)\)$`)
+var bookNames = map[string]string{
+	"qiongtong": "穷通宝鉴", "ditiansui": "滴天髓", "ziping": "子平真诠",
+	"yuanhai": "渊海子平", "sanming": "三命通会", "gelulunming": "格局论命",
+}
+
+// MentionsClassic 识别带书名号的来源，或用户直接写出的已收录古籍名称。
+func MentionsClassic(question string) bool {
+	if start := strings.Index(question, "《"); start >= 0 && strings.Index(question[start+len("《"):], "》") > 0 {
+		return true
+	}
+	for _, title := range bookNames {
+		if strings.Contains(question, title) {
+			return true
+		}
+	}
+	return false
+}
+
+// ClassicalReference 解析本库章节标识，返回书名和收录版本的篇名；目录或未知来源返回空值。
+func (p Passage) ClassicalReference() (string, string) {
+	match := chapterSource.FindStringSubmatch(strings.TrimSpace(p.Source))
+	if match == nil || bookNames[match[1]] == "" {
+		return "", ""
+	}
+	return bookNames[match[1]], strings.TrimSpace(match[2])
+}
+
 // GraphNode 是知识库图谱中的一个页面节点。
 type GraphNode struct {
 	ID        string   `json:"id"`
@@ -94,7 +123,20 @@ type GraphEdge struct {
 // 边由 markdown 正文链接生成，不是系统目录树——但目录页（tags 含 "目录"）的正文
 // 恰好以链接形式列出了章节，可用作章节统计。
 func (c *Client) GetGraph() ([]GraphNode, []GraphEdge, error) {
-	resp, err := c.client.Get(c.baseURL + "/api/wiki/graph")
+	return c.GetGraphInDomain(context.Background(), "")
+}
+
+// GetGraphInDomain 获取指定术数的目录和章节，空值保持旧目录范围。
+func (c *Client) GetGraphInDomain(ctx context.Context, domain string) ([]GraphNode, []GraphEdge, error) {
+	endpoint := c.baseURL + "/api/wiki/graph"
+	if domain != "" {
+		endpoint += "?domain=" + url.QueryEscape(domain)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return nil, nil, err
+	}
+	resp, err := c.client.Do(req)
 	if err != nil {
 		logMCP("GetGraph", err)
 		return nil, nil, fmt.Errorf("get graph: %w", err)
@@ -124,9 +166,20 @@ func (c *Client) Search(query string, topK int) ([]Passage, error) {
 
 // SearchKnowledge 使用知识库 hybrid retrieval API 搜索 (/api/wiki/retrieve?q=xxx)
 func (c *Client) SearchKnowledge(query string, topK int) ([]Passage, error) {
-	searchURL := fmt.Sprintf("%s/api/wiki/retrieve?q=%s&limit=%d",
-		c.baseURL, url.QueryEscape(query), topK)
-	resp, err := c.client.Get(searchURL)
+	return c.SearchInDomain(context.Background(), query, topK, "")
+}
+
+// SearchInDomain 将已批准的术数传给检索服务。空值沿用旧调用的查询范围。
+func (c *Client) SearchInDomain(ctx context.Context, query string, topK int, domain string) ([]Passage, error) {
+	params := url.Values{"q": {query}, "limit": {fmt.Sprint(topK)}}
+	if domain != "" {
+		params.Set("domain", domain)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+"/api/wiki/retrieve?"+params.Encode(), nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := c.client.Do(req)
 	if err != nil {
 		logMCP("SearchKnowledge", err)
 		return nil, fmt.Errorf("knowledge search: %w", err)

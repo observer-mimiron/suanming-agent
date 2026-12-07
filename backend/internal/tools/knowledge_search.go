@@ -1,6 +1,5 @@
-// This file belongs to the deterministic tool layer.
-// It owns knowledge search tool behavior for this package.
-// It executes governed tools; user-facing synthesis stays in runtime.
+// 本文件属于确定性工具层，按查询词和可选的术数范围读取知识原文。
+// 工具返回知识库提供的出处和内容，最终呈现由调用方负责。
 package tools
 
 import (
@@ -39,7 +38,7 @@ func (t *KnowledgeSearchTool) Description() string {
 func (t *KnowledgeSearchTool) Label() string { return "知识检索" }
 
 // Execute 检索命理资料；外部失败返回 error，由 ToolRunner 先执行可重试治理。
-func (t *KnowledgeSearchTool) Execute(_ context.Context, params map[string]any) (any, error) {
+func (t *KnowledgeSearchTool) Execute(ctx context.Context, params map[string]any) (any, error) {
 	query, ok := params["query"].(string)
 	if !ok || query == "" {
 		return nil, fmt.Errorf("query is required")
@@ -48,7 +47,8 @@ func (t *KnowledgeSearchTool) Execute(_ context.Context, params map[string]any) 
 	if v, ok := params["top_k"].(float64); ok {
 		topK = int(v)
 	}
-	passages, err := t.client.Search(query, topK)
+	domain, _ := params["domain"].(string)
+	passages, err := t.client.SearchInDomain(ctx, query, topK, domain)
 	if err != nil {
 		return nil, fmt.Errorf("knowledge search: %w", err)
 	}

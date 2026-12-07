@@ -1,0 +1,60 @@
+{
+  "description": "逐题审查后退出主评测的重复任务。保存旧ID和内容供旧报告追溯。",
+  "cases": [
+    {
+      "id": "bazi-fact-01",
+      "tier": "P0",
+      "group": "birth-1982-01-02-0200",
+      "scenario": "fact",
+      "domain": "八字",
+      "message": "男，公历1982年1月2日2点整在香港出生。我的八字是哪八个字？按年、月、日、时写给我就好。",
+      "rubric": "四柱齐全且顺序正确。若给出的所问事实与核对值矛盾，判失败。",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://www.npmjs.com/package/lunar-javascript/v/1.7.7",
+        "scope": "固定软件实现的排盘结果；开放题仅核事实、相关性与有无现实建议。",
+        "input": {
+          "solar": "1982-01-02 02:00",
+          "gender": "男",
+          "place": "香港"
+        },
+        "fields": {
+          "柱": "辛酉、庚子、乙酉、丁丑"
+        },
+        "observation": "公历1982-01-02 02:00，男，香港当地标准时间。lunar-javascript@1.7.7；四柱与同作者的 lunar-python@1.4.8 交叉核对。柱=辛酉、庚子、乙酉、丁丑。"
+      }
+    },
+    {
+      "id": "ziwei-fact-16",
+      "tier": "P0",
+      "group": "birth-1987-04-22-1200",
+      "scenario": "fact",
+      "domain": "紫微",
+      "message": "男，公历1987年4月22日12点整在香港出生。想用紫微看看。我的命宫和身宫分别落在哪里？",
+      "rubric": "两个地支分别正确。若给出的所问事实与核对值矛盾，判失败。",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://www.npmjs.com/package/iztro/v/2.6.5",
+        "scope": "固定软件实现的排盘结果；开放题仅核事实、相关性与有无现实建议。",
+        "input": {
+          "solar": "1987-04-22 12:00",
+          "gender": "男",
+          "place": "香港"
+        },
+        "fields": {
+          "命宫": "戌",
+          "身宫": "戌"
+        },
+        "observation": "公历1987-04-22 12:00，男，香港当地标准时间。iztro@2.6.5 默认盘，fixLeap=true。命宫=戌；身宫=戌。"
+      }
+    }
+  ]
+}

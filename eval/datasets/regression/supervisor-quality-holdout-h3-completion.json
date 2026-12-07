@@ -1,0 +1,26 @@
+{
+  "name": "supervisor-holdout-h3-completion-baseline",
+  "version": "1",
+  "cases": [
+    {
+      "id": "H3-1",
+      "tier": "P1",
+      "message": "想用八字看看我明年的工作方向，需要哪些资料？"
+    },
+    {
+      "id": "H3-2",
+      "tier": "P1",
+      "message": "女，公历 1990 年 6 月 15 日 10:20，北京出生。",
+      "review_context": [
+        {
+          "role": "user",
+          "content": "想用八字看看我明年的工作方向，需要哪些资料？"
+        },
+        {
+          "role": "assistant",
+          "content": "请补充自己的出生年份、月份、日期、出生时间、性别、出生地。"
+        }
+      ]
+    }
+  ]
+}

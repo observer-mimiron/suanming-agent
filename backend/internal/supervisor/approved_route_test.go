@@ -11,10 +11,93 @@ import (
 
 	"github.com/observer-mimiron/suanming-agent/internal/contracts"
 	"github.com/observer-mimiron/suanming-agent/internal/intent"
+	"github.com/observer-mimiron/suanming-agent/internal/llm"
 	"github.com/observer-mimiron/suanming-agent/internal/policy"
+	"github.com/observer-mimiron/suanming-agent/internal/runtime"
 	"github.com/observer-mimiron/suanming-agent/internal/schemas"
+	"github.com/observer-mimiron/suanming-agent/internal/specialists"
 	"github.com/observer-mimiron/suanming-agent/internal/state"
+	"github.com/observer-mimiron/suanming-agent/internal/tools"
+	"github.com/observer-mimiron/suanming-agent/internal/tools/bazi"
 )
+
+func TestApproveUnrelatedTopicThenReturnToChart(t *testing.T) {
+	const ordinary = "换一件完全无关的事：这周我要给同事准备读书会。请只给两个轻松的破冰问题，不接着看命盘。"
+	const day = "我的日主是什么？只回答这个问题。"
+	ctx := context.Background()
+	st := state.NewSession("unrelated-topic")
+	st.MergeProfile(map[string]any{"year": 1990.0, "month": 5.0, "day": 20.0, "hour": 10.0, "gender": "男", "birthplace": "北京"})
+	// 重放读书会请求实际收到的模型决策，避免模型偶然选对掩盖准入回归。
+	c := NewClient(&llm.NoopClient{}, WithRouteEngine(stubRouteEngine{decideFn: func(_ context.Context, _, msg string) (schemas.SupervisorDecision, error) {
+		d := schemas.SupervisorDecision{ConversationIntent: "switch_topic", PrimaryDomain: "bazi", TaskIntent: "cross_domain_consult", Confidence: 0.9,
+			Slots: schemas.DecisionSlots{TimeScope: "本周", QuestionText: "请给两个读书会破冰问题，不需要看命盘"}}
+		if msg == day {
+			d = schemas.SupervisorDecision{ConversationIntent: "consult", PrimaryDomain: "bazi", TaskIntent: "interpret_chart", Confidence: 0.9}
+		}
+		return d, nil
+	}}))
+	reg := tools.NewRegistry()
+	reg.Register(&bazi.CalcTool{})
+	const reply = "最近读过哪本让你笑出来的书？如果和书里一个角色吃饭，你会选谁？"
+	chatCalls := 0
+	ex, err := runtime.NewExecutor(reg, specialists.NewRegistry(), nil, &llm.NoopClient{GenerateFn: func(_ context.Context, _ string, messages []llm.Message) (string, llm.TokenUsage, error) {
+		chatCalls++
+		if len(messages) != 1 || messages[0].Content != ordinary {
+			t.Fatalf("日常对话收到了其他上下文：%v", messages)
+		}
+		return reply, llm.TokenUsage{}, nil
+	}}, nil, runtime.ExecutorConfig{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := func(msg, wantTurn, wantText string) {
+		t.Helper()
+		route, err := c.Approve(ctx, msg, st)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if msg == ordinary && (route.ConversationIntent != "smalltalk" || route.PrimaryDomain != "" || len(route.SecondaryDomains) != 0 || route.Slots.TimeScope != "" || route.TaskIntent != "direct_reply") {
+			t.Fatalf("日常任务仍带有命理路由：%+v", route)
+		}
+		turn, got, err := ex.Execute(ctx, nil, st, route, msg)
+		if err != nil || turn != wantTurn || got != wantText {
+			t.Fatalf("%s: %s, %q, %v", msg, turn, got, err)
+		}
+	}
+	run(day, "agent_reading", "日主是乙木。")
+	oldRevision, assets := st.ActiveFocus.ProfileRevisionID, len(st.Assets)
+	st.RecordTurn("assistant", "此前的私密命盘解读")
+	run(ordinary, "smalltalk", reply)
+	run(day, "agent_reading", "日主是乙木。")
+	if oldRevision != st.ActiveFocus.ProfileRevisionID || assets != len(st.Assets) || chatCalls != 1 {
+		t.Fatal("重用了对话内容或替换了既有命盘")
+	}
+}
+
+func TestApproveDistinguishesOrdinaryAndConsultationTopics(t *testing.T) {
+	st := state.NewSession("switch-method")
+	st.MergeProfile(map[string]any{"year": 1990, "month": 5, "day": 20, "hour": 10, "gender": "男"})
+	c := NewClient(&llm.NoopClient{}, WithRouteEngine(stubRouteEngine{decideFn: func(context.Context, string, string) (schemas.SupervisorDecision, error) {
+		return schemas.SupervisorDecision{ConversationIntent: "switch_topic", PrimaryDomain: "ziwei", TaskIntent: "interpret_chart", Confidence: 0.9}, nil
+	}}))
+	for _, tc := range []struct {
+		msg      string
+		ordinary bool
+	}{
+		{"换个完全无关的话题，写两句生日祝福。", true},
+		{"这次不聊命理，给我三个面试练习题。", true},
+		{"不看八字改看紫微", false},
+		{"不看八字了", false},
+		{"不接着看命盘，改用奇门问事", false},
+		{"换个话题，看看今年财运", false},
+		{"不看命盘，我想知道我的大运", false},
+	} {
+		route, err := c.Approve(context.Background(), tc.msg, st)
+		if err != nil || policy.IsConversationOnly(route.ConversationIntent) != tc.ordinary || (route.TaskIntent == "direct_reply") != tc.ordinary {
+			t.Errorf("%s: %+v, %v", tc.msg, route, err)
+		}
+	}
+}
 
 // stubRouter 用预设 MatchResult，避免依赖真 embedder
 type stubRouter struct {
@@ -48,6 +131,21 @@ func TestNormalizeExplicitBirthClock_PreservesUserMinute(t *testing.T) {
 	}
 	if got := route.Slots.Profile["minute"]; got != float64(30) {
 		t.Fatalf("minute = %#v, want 30", got)
+	}
+}
+
+func TestApproveDoesNotExtractHourWhenUserSaysUnknown(t *testing.T) {
+	const msg = "女，公历1998年9月8日，出生在上海。家人都不知道时辰。单凭这些资料能确定紫微命宫主星吗？请直接说明。"
+	c := NewClient(&llm.NoopClient{GenerateFn: func(context.Context, string, []llm.Message) (string, llm.TokenUsage, error) {
+		t.Fatal("明确时辰未知时不应再次抽取")
+		return "", llm.TokenUsage{}, nil
+	}}, WithRouteEngine(stubRouteEngine{decideFn: func(context.Context, string, string) (schemas.SupervisorDecision, error) {
+		return schemas.SupervisorDecision{ConversationIntent: "consult", PrimaryDomain: "ziwei", TaskIntent: "collect_profile", Confidence: 0.9,
+			Slots: schemas.DecisionSlots{Profile: map[string]any{"year": 1998, "month": 9, "day": 8, "gender": "女", "birthplace": "上海", "hour": 0.0, "minute": 0.0}}}, nil
+	}}))
+	route, err := c.Approve(context.Background(), msg, state.NewSession(""))
+	if err != nil || route.Slots.Profile["hour"] != nil || route.Slots.Profile["minute"] != nil || route.Slots.Profile["year"] == nil {
+		t.Fatalf("%+v, %v", route.Slots.Profile, err)
 	}
 }
 
@@ -142,11 +240,12 @@ func TestApplyConsultationContract_UsesFrozenKinds(t *testing.T) {
 		qimenMode  string
 		profileReq string
 	}{
-		{name: "period", message: "本月运势如何", kind: contracts.ConsultationKindPeriodFortune, primary: "bazi", secondary: []string{"ziwei"}, qimenMode: "none", profileReq: "full"},
+		{name: "period", message: "本月运势如何", kind: contracts.ConsultationKindPeriodFortune, primary: "bazi", qimenMode: "none", profileReq: "full"},
 		{name: "event", message: "这次签约能否成功", kind: contracts.ConsultationKindEventQuestion, primary: "qimen", qimenMode: "primary", profileReq: "none"},
 		{name: "instant event", message: "今天运气怎么样", kind: contracts.ConsultationKindEventQuestion, primary: "qimen", qimenMode: "primary", profileReq: "none"},
-		{name: "health", message: "最近身体健康如何", kind: contracts.ConsultationKindHealthRisk, primary: "bazi", secondary: []string{"ziwei"}, qimenMode: "none", profileReq: "full"},
-		{name: "health method remains health", message: "用八字看看最近身体", kind: contracts.ConsultationKindHealthRisk, primary: "bazi", secondary: []string{"ziwei"}, qimenMode: "none", profileReq: "full"},
+		{name: "health", message: "最近身体健康如何", kind: contracts.ConsultationKindHealthRisk, primary: "bazi", qimenMode: "none", profileReq: "full"},
+		{name: "health method remains health", message: "用八字看看最近身体", kind: contracts.ConsultationKindHealthRisk, primary: "bazi", qimenMode: "none", profileReq: "full"},
+		{name: "period both methods", message: "用八字和紫微看本月运势", kind: contracts.ConsultationKindPeriodFortune, primary: "bazi", secondary: []string{"ziwei"}, qimenMode: "none", profileReq: "full"},
 		{name: "natal", message: "帮我排个八字命盘", kind: contracts.ConsultationKindNatalChart, primary: "bazi", qimenMode: "none", profileReq: "full"},
 	}
 
@@ -173,11 +272,20 @@ func TestApplyConsultationContract_UsesFrozenKinds(t *testing.T) {
 	}
 }
 
+func TestExplicitQimenEventCannotUseDirectBaziTask(t *testing.T) {
+	msg := "请用奇门看明天下午提交的读书会活动方案。问题是能否顺利通过。"
+	route := policy.ApprovedRoute{PrimaryDomain: "qimen", TaskIntent: "direct_bazi", PolicyHints: schemas.PolicyHints{QimenMode: "primary"}}
+	applyConsultationContract(msg, nil, &route)
+	if route.ConsultationKind != contracts.ConsultationKindEventQuestion || route.TaskIntent != "interpret_chart" || route.PolicyHints.ProfileRequirement != "none" {
+		t.Fatalf("奇门问事未分配独立问事盘: %+v", route)
+	}
+}
+
 func TestIsEventQuestionKeepsTopicOnlyCooperationOutOfQimen(t *testing.T) {
-	if isEventQuestion("合作关系如何") {
+	if intent.IsEventQuestion("合作关系如何") {
 		t.Fatal("topic-only cooperation should not become an event question")
 	}
-	if !isEventQuestion("这个合作项目能不能成") {
+	if !intent.IsEventQuestion("这个合作项目能不能成") {
 		t.Fatal("concrete cooperation event should become an event question")
 	}
 }
@@ -234,5 +342,37 @@ func TestNormalizeBareNumericReplyKeepsExistingBaziDomain(t *testing.T) {
 	}
 	if hasDomain(route.SecondaryDomains, "ziwei") || !route.PolicyHints.CanReuseCachedResult {
 		t.Fatalf("route = %+v, numeric reply must not keep ziwei or lose cached reuse", route)
+	}
+}
+
+// TestSingleDomainBaziTopicKeepsNatalRoute 确保已有语义路由的提示也能限定追问，年份与跨域仍按原合同执行。
+func TestSingleDomainBaziTopicKeepsNatalRoute(t *testing.T) {
+	route := policy.ApprovedRoute{PrimaryDomain: "bazi", TaskIntent: "fortune_followup"}
+	for _, tc := range []struct {
+		q        string
+		semantic bool
+		want     contracts.ConsultationKind
+	}{
+		{"只聊选科", false, contracts.ConsultationKindNatalChart}, {"适合个人练习吗", true, contracts.ConsultationKindNatalChart},
+		{"看明年的学业", true, contracts.ConsultationKindPeriodFortune},
+	} {
+		route.PolicyHints.BaziTopicOnly = tc.semantic
+		if got := consultationKindForMessage(tc.q, route); got != tc.want {
+			t.Errorf("%q: %v, want %v", tc.q, got, tc.want)
+		}
+	}
+	st := state.NewSession("topic-time-slot")
+	st.MergeProfile(map[string]any{"year": 1990, "month": 5, "day": 20, "hour": 10, "gender": "男", "birthplace": "北京"})
+	stale := route
+	stale.Slots.TimeScope = "2027年"
+	applyConsultationContract("不看2027年，只看选科", st, &stale)
+	if stale.Slots.TimeScope != "" || stale.ConsultationKind != contracts.ConsultationKindNatalChart {
+		t.Errorf("excluded year survived in route: %v/%v", stale.Slots.TimeScope, stale.ConsultationKind)
+	}
+	// 本命专题与方法数量是不同维度：明确要求双方法时仍为本命专题，但不能丢掉紫微。
+	route = policy.ApprovedRoute{PrimaryDomain: "bazi", TaskIntent: "fortune_followup", PolicyHints: schemas.PolicyHints{BaziTopicOnly: true}}
+	applyConsultationContract("用八字和紫微分别聊选科", st, &route)
+	if route.ConsultationKind != contracts.ConsultationKindNatalChart || route.PrimaryDomain != "bazi" || strings.Join(route.SecondaryDomains, ",") != "ziwei" {
+		t.Fatalf("explicit two-method topic was reduced: %+v", route)
 	}
 }

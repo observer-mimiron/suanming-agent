@@ -6,6 +6,7 @@ package runtime
 
 import (
 	"strings"
+	"time"
 
 	"github.com/observer-mimiron/suanming-agent/internal/state"
 )
@@ -106,7 +107,7 @@ func dynamicFactsTargetMatches(facts map[string]any, requirement ArtifactRequire
 		return false
 	}
 	if requirement.Kind == artifactBaziChart {
-		return stringValue(facts["liunian_target_at"]) == target.Format("2006-01-02 15:04:05")
+		return stringValue(facts["liunian_target_at"]) == target.Truncate(time.Minute).Format("2006-01-02 15:04:05")
 	}
 	return intValue(facts["year"]) == target.Year()
 }

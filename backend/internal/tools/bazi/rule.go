@@ -4,7 +4,7 @@
 package bazi
 
 const (
-	// CalendarRuleVersion 标记当前八字排盘使用的历法口径版本。
-	// 运行时用它识别旧缓存命盘，确保历史会话里的旧口径结果会被自动重排。
-	CalendarRuleVersion = "zi_zheng_true_solar_v2"
+	// CalendarRuleVersion 标记整份八字缓存（含用神、格局）的可复用版本。
+	// v3 统一藏干层级，按柱统计比肩，并以正官透干判断伤官见官。
+	CalendarRuleVersion = "zi_zheng_true_solar_v3"
 )

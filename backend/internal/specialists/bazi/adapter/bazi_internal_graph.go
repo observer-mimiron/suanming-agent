@@ -40,7 +40,9 @@ const (
 // 与 SSE sink 通过本轮 context 注入，避免把运行时指针带入 Graph state；
 // repair 仅保存短快照，完整反馈只在当前节点调用期间存在。
 type baziInternalGraphState struct {
-	Question string
+	Question     string
+	TopicOnly    bool
+	ReadingScope string
 
 	ChartState     baziCharterState
 	Canonical      baziCanonicalSynthesis
@@ -87,7 +89,7 @@ type baziInternalGraphState struct {
 // text. The legacy string boundary remains for outer callers; state-machine
 // failures are converted after the graph reaches terminal state.
 func (e *Executor) runBaziInternalGraph(ctx context.Context, sink EventSink, view *specialists.SessionView, question string) (string, error) {
-	result, err := e.baziGraphRuntimeResult(ctx, sink, view, question)
+	result, err := e.runBaziDomainGraph(ctx, sink, specialists.Request{Session: view, UserMessage: question})
 	if err != nil {
 		return "", err
 	}
@@ -138,8 +140,7 @@ func (e *Executor) baziBootstrapNode(ctx context.Context, in *baziInternalGraphS
 	return in, nil
 }
 
-// baziAnalysisPlanNode selects the finite analysis template deterministically;
-// this stage owns graph state progression and performs no model call.
+// baziAnalysisPlanNode 依据问题和分题范围选择有限模板，不调用模型。
 func (e *Executor) baziAnalysisPlanNode(ctx context.Context, in *baziInternalGraphState) (*baziInternalGraphState, error) {
 	if err := baziMarkInternalNode(ctx, in, baziInternalNodeAnalysisPlan); err != nil {
 		return nil, err
@@ -148,7 +149,7 @@ func (e *Executor) baziAnalysisPlanNode(ctx context.Context, in *baziInternalGra
 	if err != nil {
 		return nil, err
 	}
-	analysisPlan := deterministicBaziAnalysisPlan(in.Question)
+	analysisPlan := deterministicBaziAnalysisPlanForScope(in.Question, in.TopicOnly, in.ReadingScope)
 	analysisPlan = normalizeBaziAnalysisPlan(analysisPlan)
 	in.ChartState.AnalysisPlan = analysisPlan
 	emitBaziStageThinking(ctx, runtime.Sink, "bazi_graph", analysisPlan.StageSummary)

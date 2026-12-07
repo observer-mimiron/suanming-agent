@@ -5,6 +5,7 @@ package bazi
 import (
 	"context"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/6tail/lunar-go/calendar"
@@ -79,11 +80,12 @@ func (t *CalcTool) Execute(_ context.Context, params map[string]any) (any, error
 	xunKong := []string{ec.GetYearXunKong(), ec.GetMonthXunKong(), ec.GetDayXunKong(), ec.GetTimeXunKong()}
 	diShi := []string{ec.GetYearDiShi(), ec.GetMonthDiShi(), ec.GetDayDiShi(), ec.GetTimeDiShi()}
 	xun := []string{ec.GetYearXun(), ec.GetMonthXun(), ec.GetDayXun(), ec.GetTimeXun()}
-	hideGan := [][]string{ec.GetYearHideGan(), ec.GetMonthHideGan(), ec.GetDayHideGan(), ec.GetTimeHideGan()}
 	names := []string{"年柱", "月柱", "日柱", "时柱"}
 
 	pillars := make([]map[string]any, 4)
 	for i := 0; i < 4; i++ {
+		// 命盘卡、副星和用神共用各支藏干的层级顺序。复制切片，避免调用方改动规则表。
+		hiddenStems := slices.Clone(branchHidegan[zhi[i]])
 		pillars[i] = map[string]any{
 			"name":       names[i],
 			"stem":       gan[i],
@@ -93,8 +95,8 @@ func (t *CalcTool) Execute(_ context.Context, params map[string]any) (any, error
 			"xunKong":    xunKong[i],
 			"diShi":      diShi[i],
 			"xun":        xun[i],
-			"hideGan":    hideGan[i],
-			"subShiShen": computeSubShiShen(ec.GetDayGan(), hideGan[i]),
+			"hideGan":    hiddenStems,
+			"subShiShen": computeSubShiShen(ec.GetDayGan(), hiddenStems),
 		}
 	}
 

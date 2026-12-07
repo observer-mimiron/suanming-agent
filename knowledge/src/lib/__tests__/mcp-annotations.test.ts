@@ -1,5 +1,6 @@
 import {describe, expect, it} from "vitest";
 import {createMcpServer} from "../../mcp";
+import manifest from "../../../mcp.json";
 
 // ---------------------------------------------------------------------------
 // Helper — access the private _registeredTools map via runtime property access
@@ -26,8 +27,8 @@ describe("MCP tool annotations", () => {
   const server = createMcpServer();
   const tools = getRegisteredTools(server);
 
-  it("registers exactly 37 tools", () => {
-    expect(Object.keys(tools)).toHaveLength(37);
+  it("checks annotations for every tool in the published manifest", () => {
+    expect(Object.keys(tools).sort()).toEqual([...manifest.tools].sort());
   });
 
   it("every tool has explicit destructiveHint and idempotentHint", () => {

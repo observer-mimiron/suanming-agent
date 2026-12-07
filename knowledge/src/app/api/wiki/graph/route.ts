@@ -1,12 +1,15 @@
+// 本文件属于知识图谱的 HTTP 读取层，返回可见页面之间的实际链接。
+// 索引缺失时现场读取正文，不在请求中写入索引。
 import {type NextRequest, NextResponse} from "next/server";
-import {isAgentScopedType, listReadableWikiPages,} from "@/lib/wiki";
-import {ownerToTenant} from "@/lib/links";
+import {isAgentScopedType, listReadableWikiPages, readWikiPageWithFrontmatter} from "@/lib/wiki";
+import {extractWikiLinks, ownerToTenant} from "@/lib/links";
 import {listCommonsPages} from "@/lib/commons";
 import {expandMineScope, resolveScope} from "@/lib/search";
 import {getPrincipal} from "@/lib/auth";
 import {getBacklinkIndex} from "@/lib/backlink-index";
 import {getErrorMessage} from "@/lib/errors";
 import {logger} from "@/lib/logger";
+import {entriesForDomains} from "@/lib/classic-scope";
 
 interface GraphNode {
   id: string;
@@ -22,10 +25,11 @@ interface GraphEdge {
   target: string;
 }
 
+/** GET 返回包含反向索引和原始正文两种读法的同一个可见链接图。 */
 export async function GET(req: NextRequest) {
   try {
-    const scopeParam =
-      new URL(req.url).searchParams.get("scope") || undefined;
+    const params = new URL(req.url).searchParams;
+    const scopeParam = params.get("scope") || undefined;
     const principal = await getPrincipal();
     const expanded = expandMineScope(scopeParam, principal);
 
@@ -39,6 +43,8 @@ export async function GET(req: NextRequest) {
     } else {
       pages = await listCommonsPages();
     }
+    const domain = params.get("domain");
+    if (domain) pages = entriesForDomains(pages, [domain]);
     const slugSet = new Set(pages.map((p) => p.slug));
 
     // ponytail: build nodes from IndexEntry (no content read).
@@ -50,9 +56,6 @@ export async function GET(req: NextRequest) {
       tags: p.tags ?? [],
     }));
 
-    // ponytail: use pre-built backlink index for edges.
-    // Fallback: when the index is absent, only read 目录-tagged pages (~6)
-    // instead of all 317 pages.
     const edges: GraphEdge[] = [];
     const backlinks = await getBacklinkIndex();
     if (backlinks) {
@@ -65,16 +68,12 @@ export async function GET(req: NextRequest) {
         }
       }
     } else {
-      // Only scan directory pages for outbound wiki links.
-      const dirPages = pages.filter((p) => p.tags?.includes("目录"));
-      const { readWikiPageWithFrontmatter } = await import("@/lib/wiki");
-      for (const p of dirPages) {
+      // 普通章节同样可以互相引用。与反向索引一致，每一对页面只产生一条有向边。
+      for (const p of pages) {
         const wp = await readWikiPageWithFrontmatter(p.slug);
         if (!wp) continue;
-        const linkRe = /\[([^\]]*)\]\(([^)]+)\.md\)/g;
-        let match: RegExpExecArray | null;
-        while ((match = linkRe.exec(wp.body)) !== null) {
-          const target = match[2];
+        const targets = new Set(extractWikiLinks(wp.body).map((link) => link.targetSlug));
+        for (const target of targets) {
           if (slugSet.has(target) && target !== p.slug) {
             edges.push({ source: p.slug, target });
           }

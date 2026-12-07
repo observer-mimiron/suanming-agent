@@ -83,8 +83,8 @@ func TestCitationsFromKnowledgeResultRejectsBookLandingPages(t *testing.T) {
 		{Source: "knowledge://ref-bazi-qiongtong (穷通宝鉴)", Content: "穷通宝鉴 > 清代余春台"},
 		{Source: "knowledge://ref-bazi-qiongtong-s001 (五行总论)", Content: "…丙火生于亥月，火气受制，取用须先察寒暖燥湿与全局通关，后文仍有补充。…", Quote: "丙火生于亥月，火气受制，取用须先察寒暖燥湿。"},
 	}}
-	citations := citationsFromKnowledgeResult(result, baziQueryPacket{PreferredSources: []string{"穷通宝鉴"}})
-	if len(citations) != 1 || citations[0].Classic != "穷通宝鉴" {
+	citations, _ := passagesFromKnowledgeResult(result, baziQueryPacket{PreferredSources: []string{"穷通宝鉴"}})
+	if len(citations) != 1 || citations[0].Classic != "穷通宝鉴" || citations[0].Chapter != "五行总论" {
 		t.Fatalf("citations = %#v, want one substantive 穷通宝鉴 chapter", citations)
 	}
 	if got := citations[0].Quotes[0]; got != "丙火生于亥月，火气受制，取用须先察寒暖燥湿。" {
@@ -105,5 +105,38 @@ func TestLimitCitationQuotesKeepsOnlyTwoPromptPassages(t *testing.T) {
 	limited := limitCitationQuotes([]baziCitation{{Classic: "穷通宝鉴", Quotes: []string{"甲", "乙", "丙"}}}, 2)
 	if len(limited) != 2 || limited[0].Quotes[0] != "甲" || limited[1].Quotes[0] != "乙" {
 		t.Fatalf("limited citations = %#v, want first two quotes", limited)
+	}
+}
+
+func TestKnowledgePassagesPreserveChapterAndSeparateUnquotedSnippets(t *testing.T) {
+	result := map[string]any{"passages": []mcp.Passage{
+		{Source: "knowledge://ref-bazi-ziping-s031 (三十一、论正官)", Content: "普通搜索会截断这段正文。"},
+		{Source: "knowledge://ref-bazi-ziping-s031 (三十一、论正官)", Quote: "以刑冲破害为忌，则以生之护之为喜矣。"},
+		{Source: "knowledge://ref-bazi-ziping-s032 (三十二、论正官取运)", Quote: "变化在人，不可泥也。"},
+	}}
+	quotes, background := passagesFromKnowledgeResult(result, baziQueryPacket{})
+	if len(quotes) != 2 || quotes[0].Chapter != "三十一、论正官" || quotes[1].Chapter != "三十二、论正官取运" {
+		t.Fatalf("lost chapter-level provenance: %#v", quotes)
+	}
+	if len(background) != 1 || background[0] != "《子平真诠》〈三十一、论正官〉 普通搜索会截断这段正文。" {
+		t.Fatalf("legacy text should remain background: %#v", background)
+	}
+	if !shouldReflectOnBaziEvidence(baziEvidencePlan{AllowReflection: true}, baziEvidenceBundle{Background: background}) {
+		t.Fatal("background alone is not a verified quotation")
+	}
+}
+
+// 两项查询共享原文数量上限，同一章的不同句子也占用额度。
+func TestPacketCitationCoverage(t *testing.T) {
+	packets := []baziQueryPacket{{Topic: "甲", SourceTier: "A"}, {Topic: "乙"}}
+	a := baziCitation{Classic: "书", Chapter: "甲章", Quotes: []string{"第一句"}}
+	b := baziCitation{Classic: "书", Chapter: "甲章", Quotes: []string{"第二句"}}
+	c := baziCitation{Classic: "书", Chapter: "乙章", Quotes: []string{"第三句"}}
+	for _, second := range [][]baziCitation{{c}, nil, {a}} {
+		bundle := baziEvidenceBundle{TopicBuckets: map[string][]baziCitation{}, CriticalTopicBuckets: map[string][]baziCitation{}}
+		selectPacketCitations(&bundle, packets, [][]baziCitation{{a, b}, second}, 2)
+		if citationCount(bundle.Citations) != 2 || len(second) > 0 && len(bundle.TopicBuckets["乙"]) != 1 {
+			t.Fatal(bundle)
+		}
 	}
 }

@@ -1,6 +1,5 @@
-// This file belongs to the trace projection layer.
-// It owns runtime snapshot projection for this package.
-// It projects runtime evidence; it must not change execution decisions.
+// 本文件属于追踪投影层，负责记录并读取本轮已确定的执行快照。
+// 快照供诊断使用，不改变路由或业务执行。
 package tracing
 
 import "github.com/observer-mimiron/suanming-agent/internal/contracts"
@@ -13,6 +12,8 @@ func SetLocalExecutionSnapshot(t *TurnTrace, snapshot contracts.ExecutionSnapsho
 	if t == nil || !snapshot.HasSignal() {
 		return
 	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
 	if t.Attributes == nil {
 		t.Attributes = map[string]any{}
 	}

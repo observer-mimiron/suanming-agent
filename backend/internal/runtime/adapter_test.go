@@ -5,11 +5,14 @@ package runtime
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"github.com/cloudwego/eino/components/tool"
 
+	"github.com/observer-mimiron/suanming-agent/internal/mcp"
 	qimenAdapter "github.com/observer-mimiron/suanming-agent/internal/specialists/qimen/adapter"
 	"github.com/observer-mimiron/suanming-agent/internal/tools"
 	baziCalc "github.com/observer-mimiron/suanming-agent/internal/tools/bazi"
@@ -104,7 +107,7 @@ func TestKnowledgeSearchAdapter_BudgetEnforced(t *testing.T) {
 	reg := tools.NewRegistry()
 	reg.Register(tools.NewKnowledgeSearchToolFromEnv())
 
-	adapter, err := newKnowledgeSearchAdapter(reg, nil)
+	adapter, err := newKnowledgeSearchAdapter(reg, nil, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,5 +133,33 @@ func TestKnowledgeSearchAdapter_BudgetEnforced(t *testing.T) {
 				t.Errorf("call %d should be blocked by budget, got: %s", i+1, ret)
 			}
 		}
+	}
+}
+
+func TestApprovedSpecialistScopesSearchAndCatalogEvenForAmbiguousQuery(t *testing.T) {
+	paths := make(chan string, 2)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("domain") != "ziwei" {
+			t.Errorf("missing approved specialist domain: %s", r.URL)
+		}
+		paths <- r.URL.Path
+		_, _ = w.Write([]byte(`{"results":[],"nodes":[],"edges":[]}`))
+	}))
+	defer server.Close()
+	reg := tools.NewRegistry()
+	client := mcp.NewClient(server.URL)
+	reg.Register(tools.NewKnowledgeSearchTool(client))
+	reg.Register(tools.NewKnowledgeCatalogTool(client))
+	adapters, err := buildAdaptersForDomain(reg, []string{"knowledge_search", "knowledge_catalog"}, nil, "ziwei")
+	if err != nil || len(adapters) != 2 {
+		t.Fatalf("build domain adapters: %v", err)
+	}
+	for i, input := range []string{`{"query":"事业"}`, `{}`} {
+		if _, err := adapters[i].(tool.InvokableTool).InvokableRun(context.Background(), input); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(paths) != 2 || <-paths != "/api/wiki/retrieve" || <-paths != "/api/wiki/graph" {
+		t.Fatal("the two domain-scoped requests did not reach the knowledge service")
 	}
 }

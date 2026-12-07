@@ -279,6 +279,18 @@ describe("search_wiki", () => {
 // ---------------------------------------------------------------------------
 
 describe("retrieve_passages", () => {
+  it("按穷通宝鉴正文小节区分四时五行与每月天干，无对应小节时不跨月引用", async () => {
+    const slug = "ref-bazi-qiongtong-s001";
+    await writeTestPage(slug, "# 五行总论\n\n秋月之木，气渐凄凉，形渐凋败。\n冬月之木，盘屈在地。\n八月乙木，芝兰禾稼均退。");
+    await writeIndex([{slug, title: "五行总论", summary: ""}]);
+    const autumn = await handleRetrievePassages({query: "穷通宝鉴 秋木 调候"});
+    expect(autumn[0].quote).toBe("秋月之木，气渐凄凉，形渐凋败。");
+    expect(autumn[0].snippet).not.toContain("冬月");
+    const eighth = await handleRetrievePassages({query: "穷通宝鉴 乙木 酉月 调候"});
+    expect(eighth[0].quote).toBe("八月乙木，芝兰禾稼均退。");
+    expect(await handleRetrievePassages({query: "穷通宝鉴 乙木 申月 调候"})).toEqual([]);
+  });
+
   it("returns hybrid retrieval passages for matching content", async () => {
     await writeTestPage(
       "ziping-geju",

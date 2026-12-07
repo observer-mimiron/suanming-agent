@@ -6,7 +6,6 @@ package adapter
 
 import (
 	"context"
-	"regexp"
 	"strings"
 
 	"github.com/observer-mimiron/suanming-agent/internal/mcp"
@@ -24,8 +23,6 @@ const (
 	baziEvidenceCitationBudget        = 2
 )
 
-var baziChapterSourcePattern = regexp.MustCompile(`knowledge://ref-bazi-[a-z]+-s\d{3}\b`)
-
 // runBaziEvidenceStage 让独立规划器改写最多两条初检查询，并在可用检索无原文时允许一次补充查询。
 // 古籍是可选证据，所有外部失败都归一为空 bundle。
 func (e *Executor) runBaziEvidenceStage(ctx context.Context, view *specialists.SessionView, question string, chartFacts baziCharterInput, analysisPlan baziAnalysisPlan) (baziEvidencePlan, baziEvidenceBundle, baziEvidenceQuality) {
@@ -39,7 +36,7 @@ func (e *Executor) runBaziEvidenceStage(ctx context.Context, view *specialists.S
 	quality := bazidomain.EvaluateEvidenceBundleQuality(plan, bundle)
 	if shouldReflectOnBaziEvidence(plan, bundle) {
 		supplement := buildEvidenceSupplementPlan(plan, bundle)
-		remainingCitations := baziEvidenceCitationBudget - len(bundle.Citations)
+		remainingCitations := baziEvidenceCitationBudget - citationCount(bundle.Citations)
 		if remainingCitations > 0 {
 			bundle = mergeEvidenceBundles(bundle, e.runControlledBaziRetrieval(ctx, supplement, baziEvidenceSupplementQueryBudget, remainingCitations))
 			quality = bazidomain.EvaluateEvidenceBundleQuality(plan, bundle)
@@ -258,6 +255,7 @@ func (e *Executor) runControlledBaziRetrieval(ctx context.Context, plan baziEvid
 	if e.toolRunner == nil {
 		e.toolRunner = tools.NewToolRunner(e.reg)
 	}
+	hits := make([][]baziCitation, min(len(plan.QueryPackets), budget))
 	for index, packet := range plan.QueryPackets {
 		if index == budget {
 			break
@@ -267,7 +265,7 @@ func (e *Executor) runControlledBaziRetrieval(ctx context.Context, plan baziEvid
 		retrievalSpan.SetAttribute("topic", packet.Topic)
 		run := e.toolRunner.Run(ctx, tools.ToolRunRequest{
 			ToolName:       "knowledge_search",
-			Params:         map[string]any{"query": packet.Query, "top_k": float64(2)},
+			Params:         map[string]any{"domain": "bazi", "query": packet.Query, "top_k": float64(2)},
 			DecisionSource: "bazi_evidence",
 		})
 		if run.Status != tools.ToolRunStatusOK && run.Status != tools.ToolRunStatusFallback {
@@ -280,10 +278,15 @@ func (e *Executor) runControlledBaziRetrieval(ctx context.Context, plan baziEvid
 			continue
 		}
 		result := run.Data
-		citations := citationsFromKnowledgeResult(result, packet)
+		citations, background := passagesFromKnowledgeResult(result, packet)
+		bundle.Background = mergeStrings(bundle.Background, background...)
+		bundle.Background = bundle.Background[:min(len(bundle.Background), citationBudget)]
 		degradeReason := knowledgeResultDegradeReason(result)
 		if len(citations) == 0 && degradeReason == "" {
 			degradeReason = "no_results"
+			if len(background) > 0 {
+				degradeReason = "no_verbatim_quote"
+			}
 		}
 		retrievalSpan.SetAttribute("hits", len(citations))
 		retrievalSpan.SetAttribute("degraded", knowledgeResultDegraded(result))
@@ -295,18 +298,46 @@ func (e *Executor) runControlledBaziRetrieval(ctx context.Context, plan baziEvid
 			}
 			continue
 		}
-		remaining := citationBudget - len(bundle.Citations)
-		if remaining <= 0 {
-			continue
-		}
-		citations = limitCitationQuotes(citations, remaining)
-		bundle.TopicBuckets[packet.Topic] = mergeCitations(bundle.TopicBuckets[packet.Topic], citations...)
-		if strings.EqualFold(strings.TrimSpace(packet.SourceTier), "A") {
-			bundle.CriticalTopicBuckets[packet.Topic] = mergeCitations(bundle.CriticalTopicBuckets[packet.Topic], citations...)
-		}
-		bundle.Citations = mergeCitations(bundle.Citations, citations...)
+		hits[index] = citations
 	}
+	selectPacketCitations(&bundle, plan.QueryPackets, hits, citationBudget)
 	return bundle
+}
+
+// selectPacketCitations 先保留每个查询最相关的一条，再使用剩余额度。空查询不会占用名额。
+func selectPacketCitations(bundle *baziEvidenceBundle, packets []baziQueryPacket, hits [][]baziCitation, budget int) {
+	for rank := 0; ; rank++ {
+		found := false
+		for i, list := range hits {
+			if rank >= len(list) {
+				continue
+			}
+			found = true
+			citation := list[rank]
+			merged := mergeCitations(bundle.Citations, citation)
+			if citationCount(merged) > budget {
+				continue
+			}
+			bundle.Citations = merged
+			packet := packets[i]
+			bundle.TopicBuckets[packet.Topic] = mergeCitations(bundle.TopicBuckets[packet.Topic], citation)
+			if strings.EqualFold(strings.TrimSpace(packet.SourceTier), "A") {
+				bundle.CriticalTopicBuckets[packet.Topic] = mergeCitations(bundle.CriticalTopicBuckets[packet.Topic], citation)
+			}
+		}
+		if !found {
+			return
+		}
+	}
+}
+
+// citationCount 按实际引文计预算，同一章节可以有多条不同原句。
+func citationCount(items []baziCitation) int {
+	var count int
+	for _, item := range items {
+		count += len(item.Quotes)
+	}
+	return count
 }
 
 // shouldReflectOnBaziEvidence 只在初检可用但没有原文或存在声明冲突时允许补充查询。
@@ -349,22 +380,28 @@ func knowledgeResultDegradeReason(result any) string {
 	return strings.TrimSpace(reason)
 }
 
-// citationsFromKnowledgeResult 将知识库返回的 passages 转成引用结构。
-func citationsFromKnowledgeResult(result any, packet baziQueryPacket) []baziCitation {
-	rm, ok := result.(map[string]any)
-	if !ok {
-		return nil
-	}
-	rawPassages, ok := rm["passages"]
-	if !ok || rawPassages == nil {
-		return nil
-	}
-
+// passagesFromKnowledgeResult 区分可逐字核对的章节引文与只能辅助理解的旧检索片段。
+func passagesFromKnowledgeResult(result any, packet baziQueryPacket) ([]baziCitation, []string) {
+	rm, _ := result.(map[string]any)
 	var out []baziCitation
-	switch passages := rawPassages.(type) {
+	var background []string
+	collect := func(p mcp.Passage) {
+		book, chapter := p.ClassicalReference()
+		if book == "" || chapter == "" {
+			return
+		}
+		if quote := strings.TrimSpace(p.Quote); quote != "" {
+			if !strings.Contains(quote, "权威级别") {
+				out = mergeCitations(out, baziCitation{Classic: book, Chapter: chapter, Quotes: []string{quote}})
+			}
+		} else if content := strings.TrimSpace(p.Content); content != "" && !strings.Contains(content, "权威级别") {
+			background = mergeStrings(background, "《"+book+"》〈"+chapter+"〉 "+content)
+		}
+	}
+	switch passages := rm["passages"].(type) {
 	case []mcp.Passage:
 		for _, passage := range passages {
-			out = mergeCitations(out, citationFromPassage(passage.Source, passage.Content, passage.Quote))
+			collect(passage)
 		}
 	case []any:
 		for _, raw := range passages {
@@ -375,14 +412,14 @@ func citationsFromKnowledgeResult(result any, packet baziQueryPacket) []baziCita
 			source, _ := pm["source"].(string)
 			content, _ := pm["content"].(string)
 			quote, _ := pm["quote"].(string)
-			out = mergeCitations(out, citationFromPassage(source, content, quote))
+			collect(mcp.Passage{Source: source, Content: content, Quote: quote})
 		}
 	}
 
 	if preferred := filterPreferredCitations(out, packet.PreferredSources); len(preferred) > 0 {
-		return limitCitationQuotes(preferred, 2)
+		out = preferred
 	}
-	return limitCitationQuotes(out, 2)
+	return limitCitationQuotes(out, 2), background
 }
 
 // limitCitationQuotes keeps optional evidence compact so retrieved material cannot
@@ -400,7 +437,7 @@ func limitCitationQuotes(items []baziCitation, limit int) []baziCitation {
 			if len(out) == limit {
 				break
 			}
-			out = append(out, baziCitation{Classic: item.Classic, Quotes: []string{quote}})
+			out = append(out, baziCitation{Classic: item.Classic, Chapter: item.Chapter, Quotes: []string{quote}})
 		}
 	}
 	return out
@@ -420,84 +457,7 @@ func filterPreferredCitations(items []baziCitation, preferredSources []string) [
 	return filtered
 }
 
-// citationFromPassage 将单条检索片段映射为可合并的古籍引用，优先使用知识库提供的完整短引文。
-func citationFromPassage(source, content, quote string) baziCitation {
-	if !isSubstantiveBaziPassage(source, content) {
-		return baziCitation{}
-	}
-	classic := extractAuthorityClassic(source)
-	if classic == "" {
-		classic = source
-	}
-	quote = firstNonEmptyTrim(quote, content)
-	return baziCitation{
-		Classic: classic,
-		Quotes:  []string{quote},
-	}
-}
-
-// isSubstantiveBaziPassage 拒绝书籍目录、索引和元数据摘要，即使旧知识库服务没有
-// 做章节筛选也不会污染模型上下文或最终引用。
-func isSubstantiveBaziPassage(source, content string) bool {
-	content = strings.TrimSpace(content)
-	return baziChapterSourcePattern.MatchString(source) && len([]rune(content)) >= 24 && !strings.Contains(content, "权威级别")
-}
-
-// extractAuthorityClassic 从来源标识中识别规范古籍名称。
-func extractAuthorityClassic(source string) string {
-	if classic := extractAuthorityClassicFromSlug(source); classic != "" {
-		return classic
-	}
-	for _, classic := range allAuthorityClassicNames() {
-		if strings.Contains(source, classic) {
-			return classic
-		}
-	}
-	return ""
-}
-
-// extractAuthorityClassicFromSlug maps local wiki slugs back to canonical
-// classics. The retrieval API returns sources like
-// knowledge://ref-bazi-qiongtong-s001 (五行总论), whose title alone does not name
-// 穷通宝鉴; without this map real 调候 hits are misclassified as non-authority.
-func extractAuthorityClassicFromSlug(source string) string {
-	source = strings.ToLower(strings.TrimSpace(source))
-	slugMap := []struct {
-		needle  string
-		classic string
-	}{
-		{needle: "ref-bazi-qiongtong", classic: "穷通宝鉴"},
-		{needle: "ref-bazi-ditiansui", classic: "滴天髓"},
-		{needle: "ref-bazi-ziping", classic: "子平真诠"},
-		{needle: "ref-bazi-yuanhai", classic: "渊海子平"},
-		{needle: "ref-bazi-sanming", classic: "三命通会"},
-		{needle: "ref-bazi-gelulunming", classic: "格局论命"},
-	}
-	for _, item := range slugMap {
-		if strings.Contains(source, item.needle) {
-			return item.classic
-		}
-	}
-	return ""
-}
-
-// allAuthorityClassicNames returns the canonical source names accepted by both stages.
-func allAuthorityClassicNames() []string {
-	static := bazidomain.StageAuthoritySources("static")
-	dynamic := bazidomain.StageAuthoritySources("dynamic")
-
-	var names []string
-	for _, bucket := range [][]string{static.Primary, static.Secondary, dynamic.Primary, dynamic.Secondary} {
-		for _, name := range bucket {
-			if !containsString(names, name) {
-				names = append(names, name)
-			}
-		}
-	}
-	return names
-}
-
-// mergeCitations 按古籍去重并合并引用片段。
+// mergeCitations 按书名和章名归并，同书不同章节保留各自的引文。
 func mergeCitations(base []baziCitation, adds ...baziCitation) []baziCitation {
 	merged := append([]baziCitation{}, base...)
 	for _, add := range adds {
@@ -506,7 +466,7 @@ func mergeCitations(base []baziCitation, adds ...baziCitation) []baziCitation {
 		}
 		found := false
 		for i := range merged {
-			if merged[i].Classic != add.Classic {
+			if merged[i].Classic != add.Classic || merged[i].Chapter != add.Chapter {
 				continue
 			}
 			merged[i].Quotes = mergeStrings(merged[i].Quotes, add.Quotes...)
@@ -527,9 +487,11 @@ func mergeEvidenceBundles(base, add baziEvidenceBundle) baziEvidenceBundle {
 		TopicBuckets:         map[string][]baziCitation{},
 		CriticalTopicBuckets: map[string][]baziCitation{},
 		Citations:            mergeCitations(base.Citations, add.Citations...),
+		Background:           mergeStrings(base.Background, add.Background...),
 		Conflicts:            mergeStrings(base.Conflicts, add.Conflicts...),
 		DegradedTopics:       mergeStrings(base.DegradedTopics, add.DegradedTopics...),
 	}
+	merged.Background = merged.Background[:min(len(merged.Background), baziEvidenceCitationBudget)]
 	for _, bundle := range []baziEvidenceBundle{base, add} {
 		for topic, citations := range bundle.TopicBuckets {
 			merged.TopicBuckets[topic] = mergeCitations(merged.TopicBuckets[topic], citations...)

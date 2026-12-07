@@ -11,11 +11,33 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/gin-gonic/gin"
 )
+
+func TestParallelSpecialistSpansShareOneTrace(t *testing.T) {
+	ctx, root := NewRealTracer(nil).StartTrace(context.Background(), "consult")
+	var wg sync.WaitGroup
+	for _, domain := range []string{"bazi", "ziwei"} {
+		wg.Add(1)
+		go func(name string) {
+			defer wg.Done()
+			for i := 0; i < 20; i++ {
+				SetTraceAttribute(ctx, name, i)
+				SpanFromContext(ctx, name, KindLLM).End()
+			}
+		}(domain)
+	}
+	wg.Wait()
+	root.End()
+	inspection := TraceFromContext(ctx).BuildRunInspection()
+	if len(inspection.Spans) != 41 {
+		t.Fatalf("expected root and 40 specialist spans, got %d", len(inspection.Spans))
+	}
+}
 
 func TestFileCollector_Save(t *testing.T) {
 	dir := t.TempDir()

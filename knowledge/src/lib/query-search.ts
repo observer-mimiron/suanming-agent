@@ -1,5 +1,6 @@
 /**
- * Search and ranking helpers for wiki queries.
+ * 本文件属于检索层，负责可读页面的排序、上下文片段和可核对引文。
+ * 调用方负责权限与范围，最终回答由问答层生成。
  *
  * Extracted from `query.ts` to separate search/ranking concerns from
  * LLM prompt building and answer generation.
@@ -8,6 +9,9 @@
 import { readWikiPage, readWikiPageWithFrontmatter } from "./wiki";
 import { tokenize, buildCorpusStats, bm25Score } from "./bm25";
 import { searchByVector } from "./embeddings";
+import { searchWikiContent } from "./search";
+import { qiongtongSectionTitle, scopeClassicQuery } from "./classic-scope";
+import type { Principal } from "./auth";
 import { callLLM, hasLLMKey } from "./llm";
 import { MAX_CONTEXT_PAGES, RRF_K, BM25_FULLBODY_MAX_PAGES } from "./constants";
 import { logger } from "./logger";
@@ -117,20 +121,16 @@ export function extractDisplayQuote(
   queryTokens: string[],
   maxChars: number = RETRIEVE_QUOTE_CHARS,
 ): string {
-  const body = content
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter((line) => line !== "" && !line.startsWith("#") && !line.startsWith(">"))
-    .join(" ");
-  const candidates = body
-    .split(/(?<=[。！？!?；;])/u)
+  const candidates = readableParagraphs(content)
+    .flatMap((paragraph) => paragraph.split(/(?<=[。！？!?])|(?<=\.)\s+/u))
     .map((sentence) => sentence.trim())
     .filter((sentence) =>
       sentence.length >= 4
       && sentence.length <= maxChars
       && !sentence.includes("…")
       && !sentence.includes("...")
-      && !/^[0-9一二三四五六七八九十百]+[、.．]\s*论/.test(sentence),
+      && /[。！？!?.]$/.test(sentence)
+      && !sentence.includes("]("),
     );
   if (candidates.length === 0) return "";
 
@@ -144,6 +144,37 @@ export function extractDisplayQuote(
       ),
     }))
     .sort((a, b) => b.score - a.score)[0].sentence;
+}
+
+// 古籍导入时保留了排版折行及重复篇名；不让它们拼进正文，也不跨段造句。
+function readableParagraphs(body: string): string[] {
+  // 有的版本把篇名重复写作《正 官 论》，也有按排版拆成两行的正文。
+  const heading = body.match(/^#\s+(.+)$/m)?.[1].replace(/[《》\s]/g, "");
+  const text = body.split(/\r?\n/).map((line) => {
+    const trimmed = line.trim();
+    return /^[#>]/.test(trimmed) || trimmed.replace(/[《》\s]/g, "") === heading ? "" : line;
+  }).join("\n");
+  return text.split(/\n\s*\n| {2,}\n/)
+    .map((paragraph) => paragraph.trim()
+      .replace(/(?<=[\p{Script=Han}，、；：])\s*\n\s*(?=\p{Script=Han})/gu, "")
+      .replace(/\s*\n\s*/g, " "))
+    .filter(Boolean);
+}
+
+/** 对四柱完整且逐行列盘的命例，只取紧随该盘的第一段评语，避免混入同篇其他命例。 */
+export function chartCaseParagraph(body: string, question: string) {
+  const pillar = "[甲乙丙丁戊己庚辛壬癸]\\s*[子丑寅卯辰巳午未申酉戌亥]";
+  const charts = [...question.matchAll(new RegExp(`(?:${pillar}[、，, \\t]*?){3}${pillar}`, "gu"))];
+  if (charts.length !== 1) return;
+  const pairs = charts[0][0].match(new RegExp(pillar, "gu"))!;
+  const lines = pairs.map((pair) => [...pair.replace(/\s/g, "")].join("[ \\t]*")).join("[ \\t]*\\r?\\n[ \\t]*");
+  const match = new RegExp(`^[ \\t]*${lines}[ \\t]*\\r?\\n`, "mu").exec(body);
+  if (!match) return;
+  const rest = body.slice(match.index + match[0].length).trimStart();
+  const paragraph = rest.split(/\r?\n[ \t]*\r?\n|[ \t]{2,}\r?\n/u, 1)[0];
+  if (!paragraph || /^[#>]/u.test(paragraph)) return;
+  const commentary = readableParagraphs(paragraph)[0];
+  if (commentary) return { chart: match[0].trim(), commentary };
 }
 
 // ---------------------------------------------------------------------------
@@ -205,6 +236,32 @@ interface RankedSearchData {
   fusedSlugs: string[];
 }
 
+// 《穷通宝鉴》一个页面常收多个日干、月份。只在指定小节内截取连续正文，
+// 防止用同页另一个月份的句子解释本月，或在找不到该节时引用另一篇。
+async function retrieveSeasonalSection(entries: IndexEntry[], title: string, limit: number): Promise<RetrievalPassage[]> {
+  const passages: RetrievalPassage[] = [];
+  for (const entry of entries) {
+    const page = await readWikiPageWithFrontmatter(entry.slug);
+    if (!page) continue;
+    const body = page.body.replace(/^[#>].*$/gm, "").replace(/\s/g, "");
+    const start = body.search(new RegExp("(?<![一二三四五六七八九十])" + title + "，"));
+    if (start === -1) continue;
+    const rest = body.slice(start + title.length);
+    const next = rest.search(/(?:[春夏秋冬]月之[木火土金水]|(?:正|十一?|十二|[二三四五六七八九])月[甲乙丙丁戊己庚辛壬癸][木火土金水]|三[春夏秋冬][甲乙丙丁戊己庚辛壬癸][木火土金水])[，：]/);
+    const snippet = (title + (next === -1 ? rest : rest.slice(0, next))).slice(0, RETRIEVE_SNIPPET_CHARS);
+    const sentences = snippet.match(/[^。！？]+[。！？]/gu) ?? [];
+    let quote = "";
+    for (const sentence of sentences.slice(0, 3)) {
+      if (quote.length + sentence.length > RETRIEVE_QUOTE_CHARS) break;
+      quote += sentence;
+    }
+    passages.push({ slug: entry.slug, title: entry.title, summary: entry.summary, snippet,
+      ...(quote ? { quote } : {}), score: 1 });
+    if (passages.length >= limit) break;
+  }
+  return passages;
+}
+
 async function rankEntriesHybrid(
   question: string,
   entries: IndexEntry[],
@@ -255,16 +312,31 @@ export async function retrievePassages(
   entries: IndexEntry[],
   limit: number = 10,
   fullBody: boolean = true,
+  principal: Principal | null = null,
+  domain?: string | null,
 ): Promise<RetrievalPassage[]> {
   const normalizedLimit = Math.max(1, limit);
-  const { questionTokens, fusedSlugs } = await rankEntriesHybrid(question, entries, fullBody);
-  const snippetTokens = mergeSnippetQueryTerms(question, questionTokens);
+  const scoped = scopeClassicQuery(question, entries, domain);
+  if (!scoped.entries.length) return [];
+  const section = qiongtongSectionTitle(question);
+  if (section) return retrieveSeasonalSection(scoped.entries, section, normalizedLimit);
+  const { questionTokens, fusedSlugs: hybrid } = await rankEntriesHybrid(scoped.focus, scoped.entries, fullBody);
+  let fusedSlugs = hybrid;
+  // 大集合的 BM25 仅读索引摘要。保留正文短语召回，并与混合排序合并，
+  // 不让仅命中元数据的搜索栏摘要覆盖真正从章节正文抽出的引文。
+  if (scoped.entries.length > BM25_FULLBODY_MAX_PAGES) {
+    const exact = await searchWikiContent(scoped.focus, normalizedLimit * 4,
+      { agentId: "scope", slugs: scoped.entries.map((entry) => entry.slug) }, principal);
+    fusedSlugs = reciprocalRankFusion(hybrid.map((slug) => ({ slug, score: 0 })), exact).map((r) => r.slug);
+  }
+  const snippetTokens = mergeSnippetQueryTerms(scoped.focus, questionTokens);
   if (fusedSlugs.length === 0) {
     return [];
   }
 
-  const entryBySlug = new Map(entries.map((entry) => [entry.slug, entry]));
+  const entryBySlug = new Map(scoped.entries.map((entry) => [entry.slug, entry]));
   const passages: RetrievalPassage[] = [];
+  const chartPassages: RetrievalPassage[] = [];
 
   for (const [index, slug] of fusedSlugs.entries()) {
     if (passages.length >= normalizedLimit) {
@@ -275,21 +347,25 @@ export async function retrievePassages(
       continue;
     }
     const page = await readWikiPageWithFrontmatter(slug);
-    const snippet = page
-      ? extractBestSnippet(page.content, snippetTokens, RETRIEVE_SNIPPET_CHARS).replace(/\n+/g, " ").trim()
+    const matchingCase = page && chartCaseParagraph(page.body, question);
+    const snippet = matchingCase ? (matchingCase.chart + "\n" + matchingCase.commentary).slice(0, RETRIEVE_SNIPPET_CHARS) : page
+      ? extractBestSnippet(readableParagraphs(page.body).join("\n"), snippetTokens, RETRIEVE_SNIPPET_CHARS).replace(/\n+/g, " ").trim()
       : entry.summary;
-    const quote = page ? extractDisplayQuote(page.body, snippetTokens) : "";
-    passages.push({
+    const quoteBody = matchingCase?.commentary ?? page?.body;
+    const quote = quoteBody ? extractDisplayQuote(quoteBody, snippetTokens) : "";
+    const passage = {
       slug,
       title: entry.title,
       summary: entry.summary,
       snippet: snippet || entry.summary,
       ...(quote ? { quote } : {}),
       score: fusedSlugs.length - index,
-    });
+    };
+    passages.push(passage);
+    if (matchingCase) chartPassages.push(passage);
   }
 
-  return passages;
+  return chartPassages.length ? chartPassages : passages;
 }
 
 function mergeSnippetQueryTerms(question: string, questionTokens: string[]): string[] {

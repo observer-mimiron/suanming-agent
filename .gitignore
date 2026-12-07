@@ -43,6 +43,12 @@ __pycache__/
 .codex-logs/
 .claude/
 .agents/
+# Project-owned Spec Kit skills
+!/.agents/
+/.agents/*
+!/.agents/skills/
+/.agents/skills/*
+!/.agents/skills/speckit-*/
 .debug/
 
 # Local reference checkouts and generated docs

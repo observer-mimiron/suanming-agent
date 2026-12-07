@@ -73,7 +73,7 @@ func noFStringGenModelInput(ctx context.Context, instruction string, input *adk.
 // BuildSpecialist 从 Config 构建一个领域专家 ChatModelAgent。
 // 如果会话投影中已有出生资料或命盘结果，会被注入到 instruction 中。
 func (b *AgentBuilder) BuildSpecialist(ctx context.Context, cfg specialists.Config, view *specialists.SessionView) (adk.Agent, error) {
-	adapters, err := BuildAdaptersFor(b.reg, cfg.ToolNames, b.flashChat)
+	adapters, err := buildAdaptersForDomain(b.reg, cfg.ToolNames, b.flashChat, cfg.Domain)
 	if err != nil {
 		return nil, err
 	}
@@ -115,7 +115,13 @@ func (b *AgentBuilder) BuildSpecialist(ctx context.Context, cfg specialists.Conf
 			instruction = sessionCtx + "\n\n---\n\n" + instruction
 		}
 	}
-	instruction += "\n\n## 当前运行时上下文\n当前系统日期：" + time.Now().Format("2006-01-02") + "。\n当前系统时区：Asia/Shanghai。"
+	date := time.Now().In(time.FixedZone("Asia/Shanghai", 8*3600)).Format("2006-01-02")
+	if view != nil && view.QuestionTime != "" {
+		if t, ok := parseTurnTime(view.QuestionTime); ok {
+			date = t.Format("2006-01-02")
+		}
+	}
+	instruction += "\n\n## 当前运行时上下文\n当前系统日期：" + date + "。\n当前系统时区：Asia/Shanghai。"
 	agentModel := b.model
 	if cfg.UseFastModel && b.fastModel != nil {
 		agentModel = b.fastModel

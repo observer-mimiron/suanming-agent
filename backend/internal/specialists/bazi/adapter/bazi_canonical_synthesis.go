@@ -15,10 +15,24 @@ import (
 	bazidomain "github.com/observer-mimiron/suanming-agent/internal/specialists/bazi/domain"
 )
 
+// 专题的静态裁断只看盘面和检索结果。咨询原问由后续解读步骤使用。
+func staticJudgmentInput(state baziCharterState, question string) (string, map[string]any) {
+	payload := baziapplication.BuildStaticSynthesisPayload(state)
+	if state.AnalysisPlan.WriterTemplate == "topic" {
+		bundle := state.EvidenceBundle
+		bundle.Background = nil
+		return "仅根据盘面和引文判断本命结构及成立条件。", map[string]any{
+			"input":           payload["input"],
+			"evidence_bundle": baziapplication.BuildEvidenceBundleView(bundle, false),
+		}
+	}
+	return question, payload
+}
+
 // runStaticSynthesis 将 canonical 共同裁断扩展为静态 claim 单元。
 // 模型只能写 Schema DTO，legacy 展示字段仍由本文件的投影函数生成。
 func (e *Executor) runStaticSynthesis(ctx context.Context, view *specialists.SessionView, chartState baziCharterState, canonical baziCanonicalSynthesis, question string) (baziCanonicalSynthesis, error) {
-	payload := baziapplication.BuildStaticSynthesisPayload(chartState)
+	question, payload := staticJudgmentInput(chartState, question)
 	if strings.TrimSpace(canonical.MainAxis.Verdict) != "" {
 		payload["canonical_synthesis"] = canonical
 	}
@@ -45,7 +59,7 @@ func (e *Executor) runStaticSynthesis(ctx context.Context, view *specialists.Ses
 // runStaticSynthesisRepair 仅重跑失败的静态 claim 节点，并附带字段级反馈。
 // 它复用同一份 Schema 与 runtime catalog，不允许通过修改确定性事实绕过合同。
 func (e *Executor) runStaticSynthesisRepair(ctx context.Context, view *specialists.SessionView, chartState baziCharterState, canonical baziCanonicalSynthesis, question string, feedback map[string]any) (baziCanonicalSynthesis, error) {
-	payload := baziapplication.BuildStaticSynthesisPayload(chartState)
+	question, payload := staticJudgmentInput(chartState, question)
 	if strings.TrimSpace(canonical.MainAxis.Verdict) != "" {
 		payload["canonical_synthesis"] = canonical
 	}

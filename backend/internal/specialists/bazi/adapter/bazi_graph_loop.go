@@ -300,12 +300,6 @@ func baziRepairFailureFromState(in *baziInternalGraphState) repair.Failure {
 	return failure
 }
 
-// baziGraphRuntimeResult is the graph boundary used by Executor and outer
-// dispatch; it returns state-owned failures without returning them from nodes.
-func (e *Executor) baziGraphRuntimeResult(ctx context.Context, sink EventSink, view *specialists.SessionView, question string) (Result, error) {
-	return e.runBaziDomainGraph(ctx, sink, view, question)
-}
-
 // baziGraphTerminalText converts a typed graph failure at the legacy boundary
 // into the existing RuntimeFailure contract without changing SSE shape.
 func baziGraphTerminalText(result Result) (string, error) {

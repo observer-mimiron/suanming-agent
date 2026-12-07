@@ -10,19 +10,23 @@ import (
 )
 
 var classicalChapterHeadingPattern = regexp.MustCompile(`^[0-9一二三四五六七八九十百]+[、.．]\s*论`)
+var classicalNatalExample = regexp.MustCompile(`([甲乙丙丁戊己庚辛壬癸])(?:日主?|[木火土金水])?\s*生[于於]?\s*([子丑寅卯辰巳午未申酉戌亥])月`)
 
-// writeFinalOverview 在报告开头概括本命主轴与限制。
-// 全程和当前阶段保留在各自章节展开，避免把同一结论重复成文。
+// writeFinalOverview 在本命结论后分别展示成立依据和反证，避免有正面依据时丢掉判断条件。
 func writeFinalOverview(b *strings.Builder, state FinalReplyInput) {
 	writeHeading(b, "总览结论")
 
 	writeSubheading(b, "本命总断")
-	writeConclusion(b, buildOverviewAxisSummary(state))
+	axis := buildOverviewAxisSummary(state)
+	basis := state.StaticSynthesis.AxisConsistency
+	counter := strings.TrimSpace(state.StaticSynthesis.CounterEvidence)
+	if strings.Contains(axis, counter) || strings.Contains(basis, counter) {
+		counter = ""
+	}
+	writeConclusion(b, axis)
 	writeBullets(b, []string{
-		labeledBullet("依据", firstDisplayText(
-			state.StaticSynthesis.AxisConsistency,
-			buildOverviewLimitationSummary(state),
-		)),
+		labeledBullet("依据", basis),
+		labeledBullet("判断限制", counter),
 	})
 }
 
@@ -81,6 +85,9 @@ func writeClassicalReferences(b *strings.Builder, state FinalReplyInput) {
 		if !strings.HasPrefix(classic, "《") {
 			classic = "《" + classic + "》"
 		}
+		if chapter := strings.TrimSpace(citation.Chapter); chapter != "" {
+			classic += "〈" + chapter + "〉"
+		}
 		for _, quote := range filterNonEmpty(citation.Quotes) {
 			quote = classicalQuoteForDisplay(state.Facts.DayMaster, state.Facts.MonthCommand, quote)
 			if quote == "" {
@@ -128,19 +135,35 @@ func classicalQuoteForDisplay(dayMaster, monthCommand, raw string) string {
 	return quote
 }
 
-// seasonalQuoteMatchesChart 只拦截日主五行或季节与命盘明确冲突的引文。
+// seasonalQuoteMatchesChart 对照已知日主和月令过滤季节或盘例明确不符的引文。
 // 这不是检索相关性判断，无法确定的通用取法仍保留展示。
 func seasonalQuoteMatchesChart(dayMaster, monthCommand, quote string) bool {
 	runes := []rune(strings.TrimSpace(dayMaster))
+	stem := ""
 	if len(runes) > 0 {
 		element := map[rune]string{'甲': "木", '乙': "木", '丙': "火", '丁': "火", '戊': "土", '己': "土", '庚': "金", '辛': "金", '壬': "水", '癸': "水"}[runes[0]]
+		if element != "" {
+			stem = string(runes[0])
+		}
 		for _, candidate := range []string{"木", "火", "土", "金", "水"} {
 			if element != "" && strings.Contains(quote, "冬月之"+candidate) && candidate != element {
 				return false
 			}
 		}
 	}
-	return seasonalQuoteMatchesMonthCommand(monthCommand, quote)
+	if !seasonalQuoteMatchesMonthCommand(monthCommand, quote) {
+		return false
+	}
+	// 一段引文可能同时比较两张盘；含有与已知资料相符的例子时仍保留整段原文。
+	examples := classicalNatalExample.FindAllStringSubmatch(quote, -1)
+	branch := strings.TrimSuffix(strings.TrimSpace(monthCommand), "月")
+	knownMonth := len([]rune(branch)) == 1 && strings.Contains("子丑寅卯辰巳午未申酉戌亥", branch)
+	for _, example := range examples {
+		if (stem == "" || stem == example[1]) && (!knownMonth || branch == example[2]) {
+			return true
+		}
+	}
+	return len(examples) == 0
 }
 
 // seasonalQuoteMatchesMonthCommand 只校验引文明确声明的四季与月令是否冲突。
@@ -267,25 +290,17 @@ func buildOverviewAxisSummary(state FinalReplyInput) string {
 	return firstDisplayText(conciseDisplayText(state.StaticSynthesis.MainAxis, 140), "本轮未形成主轴裁断")
 }
 
-func buildOverviewLimitationSummary(state FinalReplyInput) string {
-	return firstDisplayText(conciseDisplayText(buildPresentationLimitationText(state), 140), "本轮未形成限制裁断")
-}
-
 func buildStrengthConclusion(state FinalReplyInput) string {
-	if conclusion := strings.TrimSpace(state.StaticSynthesis.Strength.Conclusion); conclusion != "" {
-		if strings.HasPrefix(conclusion, "日主") {
-			return conclusion + "。"
-		}
-		return "日主" + conclusion + "。"
+	switch state.Facts.Strength {
+	case "偏弱":
+		return "按扶抑法，先看印星能否生身，再看比劫能否助身。"
+	case "偏强":
+		return "按扶抑法，先看食伤能否泄身、财星能否耗身，再看官杀能否制约日主。"
+	case "中和附近":
+		return "按此处的扶抑规则，双方受力接近，先把食伤泄身列为候选，再看财星能否承接。"
+	default:
+		return "尚缺完整受力判断，扶抑取用待定。"
 	}
-	if text := strings.TrimSpace(state.StaticSynthesis.StrengthBalance); text != "" {
-		text = cleanUserVisibleText(text)
-		if index := strings.Index(text, "；"); index > 0 {
-			return text[:index] + "。"
-		}
-		return text
-	}
-	return ""
 }
 
 // buildTiaohouConclusion 优先展示已通过合同的调候 anchor，再处理证据边界提示。

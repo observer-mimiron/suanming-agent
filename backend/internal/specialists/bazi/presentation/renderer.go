@@ -9,7 +9,7 @@ import "strings"
 // RenderFinalReply 将已验收的展示输入转换为最终 Markdown。
 // 它只选择展示模板；输入的事实、边界和结论必须在进入本包前已完成校验。
 func RenderFinalReply(input FinalReplyInput) string {
-	if input.StaticSynthesis.FactsOnly {
+	if input.StaticSynthesis.FactsOnly && strings.TrimSpace(input.AnalysisPlan.WriterTemplate) != "year" {
 		return renderPresentationFactsOnlyDegradedTemplate(input)
 	}
 	switch strings.TrimSpace(input.AnalysisPlan.WriterTemplate) {

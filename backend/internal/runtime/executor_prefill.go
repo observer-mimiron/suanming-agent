@@ -83,27 +83,36 @@ func (e *Executor) prefillZiWei(ctx context.Context, sink EventSink, st *state.S
 
 // prefillZiWeiForPlan executes Zi Wei prefill with the plan's dynamic target time.
 func (e *Executor) prefillZiWeiForPlan(ctx context.Context, sink EventSink, st *state.SessionState, plan ExecutionPlan, vals map[string]any) bool {
-	profile := st.ActiveProfile()
-	params := buildToolParams(profile)
+	chart := st.ActiveChart(state.AssetKindZiweiChart)
+	if chart != nil && !isCurrentZiWeiSolarTime(chart) {
+		// 重算失败时，旧口径的盘不能继续满足本轮资产校验。
+		st.InvalidateActiveChart(state.AssetKindZiweiChart)
+		chart = nil
+	}
+	params := buildToolParams(st.ActiveProfile())
 	if params == nil {
 		return false
 	}
 	targetAt := prefillTargetTime(plan)
-
-	if chart := st.ActiveChart(state.AssetKindZiweiChart); chart != nil && isCurrentZiWeiSolarTime(chart) {
+	if chart != nil {
 		vals["ziwei_result"] = chart
 	} else if result := e.callTool(ctx, "ziwei_calc", params); result != nil {
 		st.StoreChart(state.AssetKindZiweiChart, result, ziWeiMethodVersion())
 		vals["ziwei_result"] = result
-		if bj, err := json.Marshal(result); err == nil && sink != nil {
+	}
+	if chart := vals["ziwei_result"]; chart != nil && sink != nil {
+		if bj, err := json.Marshal(chart); err == nil {
 			emitChartFromToolResult(ctx, sink, "ziwei_calc", string(bj))
 		}
 	}
 
-	if st.ZiWeiResult != nil {
+	if plan.ChartFact == "" && st.ZiWeiResult != nil {
 		// 预排当前流年 (ziwei_liunian)
 		if !targetAt.IsZero() {
-			if _, ok := st.ZiWeiResult["liunian"]; !ok {
+			if cached, _ := st.ZiWeiResult["liunian"].(map[string]any); intValue(cached["year"]) != targetAt.Year() {
+				// 新年份计算失败时不能再把旧年盘交给解读。
+				delete(st.ZiWeiResult, "liunian")
+				delete(vals, "ziwei_liunian")
 				// ZiWeiLiuNianTool 需要 year/month/day/hour（出生信息）+ target_year + age。
 				// params 已含出生信息，复用并补充流年年份和虚岁年龄。
 				liunianParams := map[string]any{
@@ -121,7 +130,7 @@ func (e *Executor) prefillZiWeiForPlan(ctx context.Context, sink EventSink, st *
 				if longitude, ok := params["longitude"]; ok {
 					liunianParams["longitude"] = longitude
 				}
-				if result := e.callTool(ctx, "ziwei_liunian", liunianParams); result != nil {
+				if result := e.callTool(ctx, "ziwei_liunian", liunianParams); intValue(result["year"]) == targetAt.Year() {
 					st.ZiWeiResult["liunian"] = result
 					vals["ziwei_liunian"] = result
 				}
@@ -143,79 +152,78 @@ func (e *Executor) prefillBaziForPlan(ctx context.Context, sink EventSink, st *s
 	if baziParams == nil {
 		return false
 	}
-	shouldEmitChart := false
 
 	// 历史会话里可能缓存着旧的“晚子时整段进次日”命盘。
 	// 一旦发现口径版本不是当前标准，就先丢弃旧盘，再按当前规则重排。
 	if st.HasBaziResult() && !isCurrentBaziCalendarRule(st.BaziResult) {
 		st.InvalidateActiveChart(state.AssetKindBaziChart)
-		shouldEmitChart = true
 	}
 
 	if !st.HasBaziResult() {
 		if result := e.callTool(ctx, "bazi_calc", baziParams); result != nil {
 			st.StoreChart(state.AssetKindBaziChart, result, "lunar-go")
 			vals["bazi_result"] = result
-			shouldEmitChart = true
 		}
 	}
 
-	if st.BaziResult != nil {
-		if existing, ok := st.BaziResult["yongshen"].(map[string]any); ok && len(existing) > 0 {
-			vals["yongshen"] = existing
-		} else if result := e.callTool(ctx, "yongshen", baziParams); result != nil {
-			vals["yongshen"] = result
-			st.BaziResult["yongshen"] = result
-		}
+	if st.BaziResult != nil && plan.ChartFact == "" {
+		e.enrichBaziForPlan(ctx, st, plan, vals, baziParams)
 	}
-
-	if st.BaziResult != nil {
-		if existing, ok := st.BaziResult["dayun_analyzed"].(map[string]any); ok && len(existing) > 0 {
-			vals["dayun_analyzed"] = existing
-		} else {
-			dayunParams := map[string]any{"dayun": st.BaziResult["dayun"], "bazi_result": st.BaziResult}
-			if result := e.callTool(ctx, "dayun_analyzer", dayunParams); result != nil {
-				vals["dayun_analyzed"] = result
-				st.BaziResult["dayun_analyzed"] = result
-			}
-		}
-	}
-
-	// 预排当前流年（bazi_liunian）：缓存只在同一自然日且结构完整时复用。
-	// 空 map、旧日期或缺当前运选择信息都必须重算，否则动态报告会拿到
-	// 已有九步大运但没有“当前大运”的自相矛盾输入。
-	if st.BaziResult != nil {
-		targetAt := prefillTargetTime(plan)
-		if !targetAt.IsZero() && !hasCurrentBaziLiuNian(st.BaziResult["liunian"], targetAt) {
-			liunianParams := map[string]any{
-				"target_year":   float64(targetAt.Year()),
-				"target_month":  float64(int(targetAt.Month())),
-				"target_day":    float64(targetAt.Day()),
-				"target_hour":   float64(targetAt.Hour()),
-				"target_minute": float64(targetAt.Minute()),
-				"bazi_result":   st.BaziResult,
-			}
-			if result := e.callTool(ctx, "bazi_liunian", liunianParams); result != nil {
-				st.BaziResult["liunian"] = result
-				vals["liunian"] = result
-			}
-		}
-	}
-
 	if st.BaziResult != nil {
 		vals["bazi_result"] = st.BaziResult
 		if bj, err := json.Marshal(st.BaziResult); err == nil {
 			vals["bazi_json"] = string(bj)
-			if sink != nil && shouldEmitChart {
+			if sink != nil {
 				// The frontend copies the chart payload directly, so emit only after
 				// deterministic enrichment finishes to avoid losing geju/yongshen data.
-				// follow-up 只复用已有命盘时不再重复发盘，避免前端重复插入同一 bazi-chart。
+				// 统一出口判断是否已展示；缓存本身不能证明曾成功发送。
 				emitChartFromToolResult(ctx, sink, "bazi_calc", string(bj))
 			}
 		}
 	}
 
 	return true
+}
+
+// enrichBaziForPlan 为解读补用神、大运和流年；单项本命查询只消费基础命盘。
+func (e *Executor) enrichBaziForPlan(ctx context.Context, st *state.SessionState, plan ExecutionPlan, vals, baziParams map[string]any) {
+	if existing, ok := st.BaziResult["yongshen"].(map[string]any); ok && len(existing) > 0 {
+		vals["yongshen"] = existing
+	} else if result := e.callTool(ctx, "yongshen", baziParams); result != nil {
+		vals["yongshen"] = result
+		st.BaziResult["yongshen"] = result
+	}
+
+	if existing, ok := st.BaziResult["dayun_analyzed"].(map[string]any); ok && len(existing) > 0 {
+		vals["dayun_analyzed"] = existing
+	} else {
+		dayunParams := map[string]any{"dayun": st.BaziResult["dayun"], "bazi_result": st.BaziResult}
+		if result := e.callTool(ctx, "dayun_analyzer", dayunParams); result != nil {
+			vals["dayun_analyzed"] = result
+			st.BaziResult["dayun_analyzed"] = result
+		}
+	}
+
+	// 预排目标流年：工具按分钟定位交运边界，缓存只在同一目标分钟且结构完整时复用。
+	// 空 map、旧日期或缺当前运选择信息都必须重算，否则动态报告会拿到
+	// 已有九步大运但没有“当前大运”的自相矛盾输入。
+	targetAt := prefillTargetTime(plan)
+	if !targetAt.IsZero() && !hasCurrentBaziLiuNian(st.BaziResult["liunian"], targetAt) {
+		delete(st.BaziResult, "liunian")
+		delete(vals, "liunian")
+		liunianParams := map[string]any{
+			"target_year":   float64(targetAt.Year()),
+			"target_month":  float64(int(targetAt.Month())),
+			"target_day":    float64(targetAt.Day()),
+			"target_hour":   float64(targetAt.Hour()),
+			"target_minute": float64(targetAt.Minute()),
+			"bazi_result":   st.BaziResult,
+		}
+		if result := e.callTool(ctx, "bazi_liunian", liunianParams); hasCurrentBaziLiuNian(result, targetAt) {
+			st.BaziResult["liunian"] = result
+			vals["liunian"] = result
+		}
+	}
 }
 
 // parseTurnTime parses the fixed per-turn time contract without consulting the system clock.
@@ -240,7 +248,7 @@ func prefillTargetTime(plan ExecutionPlan) time.Time {
 	return time.Time{}
 }
 
-// hasCurrentBaziLiuNian accepts only a same-day, structurally complete cache.
+// hasCurrentBaziLiuNian accepts only a structurally complete cache for the tool's target minute.
 // The selected current luck period may legitimately be empty before the first
 // luck boundary, so selection metadata rather than a non-empty ganZhi marks it
 // as a valid calculation.
@@ -250,7 +258,7 @@ func hasCurrentBaziLiuNian(raw any, now time.Time) bool {
 		return false
 	}
 	targetAt := strings.TrimSpace(stringValue(liunian["liunian_target_at"]))
-	if !strings.HasPrefix(targetAt, now.Format("2006-01-02")) {
+	if targetAt != now.Truncate(time.Minute).Format("2006-01-02 15:04:05") {
 		return false
 	}
 	if strings.TrimSpace(stringValue(liunian["liunian_ganzhi"])) == "" {

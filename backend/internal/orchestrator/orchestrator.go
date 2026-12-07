@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"log"
 	"strings"
+	"time"
 
 	"github.com/observer-mimiron/suanming-agent/internal/llm"
 	appRuntime "github.com/observer-mimiron/suanming-agent/internal/runtime"
@@ -63,8 +64,17 @@ func (o *Orchestrator) Run(ctx context.Context, sink EventSink, sessionID, messa
 	ctx, trace := o.tracer.StartTrace(ctx, "chat.turn")
 	defer trace.End()
 
-	st := o.store.LoadOrCreate(sessionID)
-	defer o.store.Save(st)
+	ctx, cancel := context.WithTimeout(ctx, 120*time.Second)
+	defer cancel()
+	ctx, budget := llm.WithTurnBudget(ctx, 16)
+	ctx = tracing.WithUsageReporter(ctx, budget.RecordReportedUsage)
+	reportUsage := func() {
+		tracing.SetTraceAttributes(ctx, budget.ReportedUsage())
+		chat, embedding := budget.Counts()
+		tracing.SetTraceAttributes(ctx, map[string]any{"budget.chat_requests": chat, "budget.embedding_requests": embedding})
+	}
+	defer reportUsage()
+	st := o.store.LoadOrCreate(sessionID).Clone()
 
 	if t := tracing.TraceFromContext(ctx); t != nil {
 		t.SessionID = sessionID
@@ -82,8 +92,23 @@ func (o *Orchestrator) Run(ctx context.Context, sink EventSink, sessionID, messa
 		sink.Emit(ctx, Event{Type: "done", Data: map[string]any{}})
 		return err
 	}
-	route, approveErr := o.supervisor.Approve(ctx, message, st)
+	// 明确查询已保存的本人盘面字段时，复用 Manager 的同一字段识别规则。
+	// 其余消息仍由 supervisor 判断，避免将后续多问题截断成事实查询。
+	route, localFact := o.runtime.LocalFactRoute(st, message)
+	var approveErr error
+	if !localFact {
+		route, approveErr = o.supervisor.Approve(ctx, message, st)
+	}
 	if approveErr != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if route.TaskIntent == "" {
+			trace.SetStatus("error")
+			o.finishRoutingFailure(ctx, sink, approveErr)
+			return approveErr
+		}
+		trace.SetStatus("degraded")
 		log.Printf("orchestrator: supervisor 降级，使用 supervisor 返回的保守路由: %v", approveErr)
 		sink.Emit(ctx, Event{Type: "thinking", Data: map[string]any{
 			"agent": "orchestrator", "text": "⚠️ 服务暂时降级，使用保守策略继续。如持续出现请稍后重试。",
@@ -98,6 +123,19 @@ func (o *Orchestrator) Run(ctx context.Context, sink EventSink, sessionID, messa
 		o.recordTurnAndMaintainContext(ctx, st, message, assistantText)
 	}
 
+	if turnErr == nil && ctx.Err() == nil {
+		if err := o.store.Save(st); err != nil {
+			turnErr = fmt.Errorf("这轮对话没保存。下次请把原问题和补充资料一起发：%w", err)
+			trace.SetStatus("error")
+			_ = sink.Emit(ctx, Event{Type: "text", Data: map[string]any{"content": "这轮对话没保存。下次请把原问题和补充资料一起发。"}})
+			_ = sink.Emit(ctx, Event{Type: "done", Data: map[string]any{}})
+			return turnErr
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	reportUsage()
 	if t := tracing.TraceFromContext(ctx); t != nil {
 		t.TurnType = turnType
 	}
@@ -116,6 +154,23 @@ func (o *Orchestrator) Run(ctx context.Context, sink EventSink, sessionID, messa
 	o.emitTracePanels(ctx, sink, turnType)
 	sink.Emit(ctx, Event{Type: "done", Data: map[string]any{}})
 	return turnErr
+}
+
+// finishRoutingFailure 在未取得执行路由时结束本轮，保留原会话供服务恢复后重试。
+func (o *Orchestrator) finishRoutingFailure(ctx context.Context, sink EventSink, err error) {
+	message := "本轮咨询未能取得模型服务的有效响应，请稍后重试。"
+	retryable := true
+	if status, ok := llm.ModelHTTPStatus(err); ok && status >= 400 && status < 500 && !llm.HTTPStatusRetryable(status) {
+		message = "模型服务拒绝了本次咨询请求。请检查模型名称、接口地址和访问权限后重试。"
+		retryable = false
+	}
+	tracing.SetTraceAttributes(ctx, map[string]any{
+		"failure.class": "routing_unavailable", "failure.stage": "route", "failure.code": "ROUTE_MODEL_UNAVAILABLE",
+		"failure.retryable": retryable, "turn_type": "routing_error", "output.value": message,
+	})
+	sink.Emit(ctx, Event{Type: "text", Data: map[string]any{"content": message}})
+	o.emitTracePanels(ctx, sink, "routing_error")
+	sink.Emit(ctx, Event{Type: "done", Data: map[string]any{}})
 }
 
 // acquireSessionLock 在保持既有 Locker 合同的前提下等待会话锁。
@@ -180,6 +235,7 @@ func (o *Orchestrator) recordTurnAndMaintainContext(ctx context.Context, st *sta
 	}
 	if assistantMsg != "" {
 		st.RecordTurn("assistant", assistantMsg)
+		st.ConfirmPendingDelivery()
 	}
 	overflow := st.TrimTurns()
 	if len(overflow) == 0 {

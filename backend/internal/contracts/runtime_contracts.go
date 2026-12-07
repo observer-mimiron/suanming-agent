@@ -82,22 +82,23 @@ func (g GateContract) HasSignal() bool {
 // ExecutionSnapshot captures the real execution contract that the runtime used
 // for the current turn. Unlike LastInputState, this is a runtime truth source.
 type ExecutionSnapshot struct {
-	ConsultationKind   ConsultationKind `json:"consultation_kind,omitempty"`
-	SafetyProfile      SafetyProfile    `json:"safety_profile,omitempty"`
-	DomainSteps        []DomainStep     `json:"domain_steps,omitempty"`
-	TurnContext        TurnContext      `json:"turn_context,omitempty"`
-	PrimaryDomain      string           `json:"primary_domain,omitempty"`
-	SecondaryDomains   []string         `json:"secondary_domains,omitempty"`
-	Domains            []string         `json:"domains,omitempty"`
-	TaskIntent         string           `json:"task_intent,omitempty"`
-	ConversationIntent string           `json:"conversation_intent,omitempty"`
-	RequiredArtifacts  []string         `json:"required_artifacts,omitempty"`
-	FollowupMode       string           `json:"followup_mode,omitempty"`
-	NeedsClarification bool             `json:"needs_clarification,omitempty"`
-	QimenMode          string           `json:"qimen_mode,omitempty"`
-	TargetSubject      string           `json:"target_subject,omitempty"`
-	TimeScope          string           `json:"time_scope,omitempty"`
-	Gate               GateContract     `json:"gate,omitempty"`
+	Assignments        []AssignmentStatus `json:"assignments,omitempty"`
+	ConsultationKind   ConsultationKind   `json:"consultation_kind,omitempty"`
+	SafetyProfile      SafetyProfile      `json:"safety_profile,omitempty"`
+	DomainSteps        []DomainStep       `json:"domain_steps,omitempty"`
+	TurnContext        TurnContext        `json:"turn_context,omitempty"`
+	PrimaryDomain      string             `json:"primary_domain,omitempty"`
+	SecondaryDomains   []string           `json:"secondary_domains,omitempty"`
+	Domains            []string           `json:"domains,omitempty"`
+	TaskIntent         string             `json:"task_intent,omitempty"`
+	ConversationIntent string             `json:"conversation_intent,omitempty"`
+	RequiredArtifacts  []string           `json:"required_artifacts,omitempty"`
+	FollowupMode       string             `json:"followup_mode,omitempty"`
+	NeedsClarification bool               `json:"needs_clarification,omitempty"`
+	QimenMode          string             `json:"qimen_mode,omitempty"`
+	TargetSubject      string             `json:"target_subject,omitempty"`
+	TimeScope          string             `json:"time_scope,omitempty"`
+	Gate               GateContract       `json:"gate,omitempty"`
 }
 
 // HasSignal reports whether the snapshot carries a real runtime contract.

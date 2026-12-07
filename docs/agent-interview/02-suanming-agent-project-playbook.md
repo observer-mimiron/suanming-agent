@@ -14,7 +14,7 @@
 
 > 这是一个面向复杂咨询场景的 Agent 系统练习项目。  
 > 我做的核心不是 prompt 调参，而是把 runtime 主链工程化。  
-> 当前系统里，`Manager`（运行时主控器，负责统一收口）是唯一 conversation owner，`specialist runner`（限域执行器，只负责单领域任务）只负责产出领域结果，最终回复必须经过 manager compose 和 final guard。
+> 当前系统里，`Manager`（运行时主控器，负责统一收口）是唯一 conversation owner，`specialist runner`（限域执行器，只负责单领域任务）只负责产出领域结果，领域执行图汇总候选后校验正文，分题咨询则逐项核验后交付。
 
 ### 2.2 2 分钟讲法
 
@@ -24,10 +24,10 @@
 - 后端是 Go runtime，负责路由、状态、执行合同、工具调度、trace、SSE
 - 知识库是独立服务，负责命理资料检索，不直接拥有最终解释权
 
-再讲主链：
+需要走领域执行图时，再讲以下步骤；已建盘后的本人日主查值与补资料续答见[执行路径](../architecture.md#本轮问题如何选择执行路径)。
 
-- `RouteAdvisor`（路由审批器，负责理解意图和领域）先给出 `ApprovedRoute`
-- `Policy Gate`（策略门控层，负责确定性硬边界）做程序硬控
+- `RouteAdvisor`（路由审批器，负责理解意图和领域）提出候选决策
+- `Policy Gate`（策略门控层，负责确定性硬边界）校验候选决策，再由审批层形成 `ApprovedRoute`
 - `Manager.BuildExecutionPlan`（执行规划函数，负责把 route 变正式执行合同）决定 domains、required artifacts、follow-up mode
 - `Prefill`（前置产物准备层，负责确定性补齐 artifact）先准备命盘等硬产物
 - `specialist runner(s)` 执行单领域任务
@@ -91,15 +91,15 @@
 | 环节 | 负责什么 | 真实代码锚点 |
 |---|---|---|
 | `RouteAdvisor` | 理解本轮问题，审批主领域和任务意图 | `RouteAdvisor` 接口：`backend/internal/orchestrator/types.go` |
-| `Policy Gate` | 做策略修正、cheap gate 复用、硬边界控制 | `backend/internal/supervisor/` |
+| `Policy Gate` | 做领域准入、澄清和策略修正 | `backend/internal/policy/gate.go` |
 | `Manager` | 接管会话 owner、规划执行、统一收口 | `backend/internal/runtime/manager.go` |
 | `ExecutionPlan` | 显式记录 domains、required artifacts、follow-up mode | `ExecutionPlan`：`backend/internal/runtime/execution_plan.go` |
-| `orchestrationGraph`（运行编排图，负责串 preflight/prefill/agent/guard） | 组织每轮固定执行拓扑 | `backend/internal/runtime/orchestration_graph.go` |
-| `Prefill` | 在 LLM 执行前补齐确定性 artifact | `prefill`：`backend/internal/runtime/executor.go` |
+| `orchestrationGraph`（领域执行图） | 预检后决定是否准备命盘、派发、汇总或结束 | `backend/internal/runtime/orchestration_graph.go` |
+| `Prefill` | 在 LLM 执行前补齐确定性 artifact | `prefill`：`backend/internal/runtime/executor_prefill.go` |
 | `specialist runner(s)` | 限域执行单领域任务 | `runExecutionPlan` / `ADKSpecialistRunner.Run`：`backend/internal/runtime/execution_dispatch.go`、`backend/internal/runtime/specialist_runner.go` |
-| `manager compose` | 组织最终用户可见回答 | `backend/internal/runtime/manager.go` |
-| `final guard` | 校验主域 artifact 和输出边界 | `guardFinalAnswerWithTrace`：`backend/internal/runtime/observability.go` |
-| `SSE` | 推送 thinking、tool_call、component、text、done | `emitEventWithTrace`：`backend/internal/runtime/observability.go` |
+| `manager compose` | 组织最终用户可见回答 | `backend/internal/runtime/manager_compose.go` |
+| `final guard` | 校验主域 artifact 和输出边界 | `guardFinalAnswerWithPlan`：`backend/internal/runtime/final_guard.go` |
+| `SSE` | 推送 thinking、tool_call、component、text、done | `emitEventWithTrace`：`backend/internal/runtime/event_trace.go` |
 
 ### 3.3 函数级锚点怎么讲
 
@@ -107,21 +107,21 @@
 
 | 先讲功能 | 再给函数与路径 |
 |---|---|
-| 把 route 变成正式执行合同 | `Manager.BuildExecutionPlan`，`backend/internal/runtime/manager.go` |
-| 开启一轮 manager-owned 执行 | `Manager.BeginTurn`，`backend/internal/runtime/manager.go` |
-| 进入 runtime 主入口执行 | `Executor.Execute`，`backend/internal/runtime/executor.go` |
-| 在中断后恢复执行 | `Executor.Resume`，`backend/internal/runtime/executor.go` |
-| 按合同准备命盘 artifact | `Executor.prefill`，`backend/internal/runtime/executor.go` |
-| 把 route 和 plan 同步进运行时真相 | `Executor.syncExecutionRoute`，`backend/internal/runtime/executor.go` |
+| 把 route 变成正式执行合同 | `Manager.BuildExecutionPlan`，`backend/internal/runtime/manager_plan.go` |
+| 开启一轮 manager-owned 执行 | `Manager.BeginTurn`，`backend/internal/runtime/manager_context.go` |
+| 进入 runtime 主入口执行 | `Executor.Execute`，`backend/internal/runtime/executor_entry.go` |
+| 选人或补资料后恢复原问 | `prepareAssignedTurn`，`backend/internal/runtime/assignment_turn.go` |
+| 按合同准备命盘 artifact | `Executor.prefill`，`backend/internal/runtime/executor_prefill.go` |
+| 把 route 和 plan 同步进运行时真相 | `Executor.syncExecutionRoute`，`backend/internal/runtime/executor_context.go` |
 | 并发调度多个领域 runner | `Executor.runExecutionPlan`，`backend/internal/runtime/execution_dispatch.go` |
 | 装载图执行上下文 | `loadOrchestrationCtx`，`backend/internal/runtime/orchestration_graph.go` |
 | 做 preflight 短路判断 | `preflightNode`，`backend/internal/runtime/orchestration_graph.go` |
 | 做 prefill 确定性准备 | `prefillNode`，`backend/internal/runtime/orchestration_graph.go` |
-| 做真正领域 dispatch | `agentNode`，`backend/internal/runtime/orchestration_graph.go` |
-| 做最终保护 | `guardNode`，`backend/internal/runtime/orchestration_graph.go` |
-| 把 SSE 事件写进 trace 真相 | `emitEventWithTrace`，`backend/internal/runtime/observability.go` |
-| 给最终答复做合同校验 | `guardFinalAnswerWithTrace`，`backend/internal/runtime/observability.go` |
-| 把批准后的 route 标注进 trace | `annotateApprovedRouteTrace`，`backend/internal/runtime/observability.go` |
+| 做领域派发 | `dispatchBatchNode`，`backend/internal/runtime/orchestration_graph_loop.go` |
+| 做最终保护 | `guardFinalAnswerWithPlan`，`backend/internal/runtime/final_guard.go` |
+| 把 SSE 事件写进 trace 真相 | `emitEventWithTrace`，`backend/internal/runtime/event_trace.go` |
+| 给最终答复做合同校验 | `guardFinalAnswerWithPlan`，`backend/internal/runtime/final_guard.go` |
+| 把批准后的 route 标注进 trace | `annotateApprovedRouteTrace`，`backend/internal/runtime/event_trace.go` |
 
 ## 4. 二面最爱追的 8 个工程化问题
 
@@ -183,8 +183,8 @@
 `项目证据`
 
 - `ExecutionPlan` 字段里直接有 `Domains`、`RequiredArtifacts`、`FollowupMode`、`Snapshot`，定义在 `backend/internal/runtime/execution_plan.go`
-- `Manager.BuildExecutionPlan` 是显式入口，`backend/internal/runtime/manager.go`
-- `prefillNode` 和 `agentNode` 都消费 plan，而不是自己重建路由，`backend/internal/runtime/orchestration_graph.go`
+- `Manager.BuildExecutionPlan` 是显式入口，`backend/internal/runtime/manager_plan.go`
+- `prefillNode` 和 `dispatchBatchNode` 都消费计划，见 `backend/internal/runtime/orchestration_graph.go` 和 `backend/internal/runtime/orchestration_graph_loop.go`
 
 ### 4.3 并发与状态隔离是怎么做的
 
@@ -232,7 +232,7 @@
 
 - preflight 短路：资料不全、需要澄清时不进完整执行链
 - artifact 缺失前移：dispatch 前用 `validatePlanArtifacts` 阻断
-- interrupt resume：中断后可用 `Executor.Resume` 继续
+- 待答恢复：补资料或选定人物后，从会话中的待答记录接回原问
 - final guard 拦截：如果主域 artifact 没拿到，或者最终回答泄漏内部细节，就阻断输出
 
 也就是说，恢复不是只有一种路径，而是和失败位置绑定。
@@ -249,8 +249,8 @@
 
 - `preflightNode` 会根据 `ShortCircuit` 直接走短路分支，`backend/internal/runtime/orchestration_graph.go`
 - `validatePlanArtifacts` 在 dispatch 前校验 artifact，`backend/internal/runtime/specialist_runner.go`
-- `Executor.Resume` 支持 checkpoint 恢复，`backend/internal/runtime/executor.go`
-- `guardFinalAnswerWithTrace` 会对 artifact 缺失和输出边界分别阻断，`backend/internal/runtime/observability.go`
+- `prepareAssignedTurn` 从待答记录恢复原问、人物和时间，`backend/internal/runtime/assignment_turn.go`
+- `guardFinalAnswerWithPlan` 会对 artifact 缺失和输出边界分别阻断，`backend/internal/runtime/final_guard.go`
 
 ### 4.5 trace truth layer 是什么，为什么重要
 
@@ -278,9 +278,9 @@ trace truth layer 的意思是，不把 UI 观感当真相，而是把“系统�
 
 `项目证据`
 
-- `annotateApprovedRouteTrace` 会把 `decision_source`、`gate.reason`、`reuse_cached_result` 等写进 trace，`backend/internal/runtime/observability.go`
-- `emitEventWithTrace` 会把 SSE 发出的 event type 和附加属性写进 trace，`backend/internal/runtime/observability.go`
-- `guardNode`、`preflightNode`、`agentNode` 都会打 span 和 attribute，`backend/internal/runtime/orchestration_graph.go`
+- `annotateApprovedRouteTrace` 会把 `decision_source`、`gate.reason`、`reuse_cached_result` 等写进 trace，`backend/internal/runtime/event_trace.go`
+- `emitEventWithTrace` 会把 SSE 发出的 event type 和附加属性写进 trace，`backend/internal/runtime/event_trace.go`
+- 预检、派发和最终保护分别记录追踪，入口见 `backend/internal/runtime/orchestration_graph.go`、`backend/internal/runtime/orchestration_graph_loop.go` 和 `backend/internal/runtime/final_guard.go`
 
 ### 4.6 成本和时延怎么控
 
@@ -308,7 +308,7 @@ trace truth layer 的意思是，不把 UI 观感当真相，而是把“系统�
 
 `项目证据`
 
-- `decisionSourceForRoute` 会把 cheap follow-up reuse 标成 `cheap_followup_reuse`，`backend/internal/runtime/observability.go`
+- `decisionSourceForRoute` 会把 cheap follow-up reuse 标成 `cheap_followup_reuse`，`backend/internal/runtime/event_trace.go`
 - `ExecutionPlan.FollowupMode` 是显式字段，`backend/internal/runtime/execution_plan.go`
 - `runExecutionPlan` 做并发调度，`backend/internal/runtime/execution_dispatch.go`
 - `PROGRESS.md` 里已经记录了 cheap gate 聚合报告、follow-up reuse、最小正式数据集扩面这些工程事实
@@ -341,7 +341,7 @@ trace truth layer 的意思是，不把 UI 观感当真相，而是把“系统�
 
 - `knowledge_search` 在项目设计里是薄工具边界，真实入口在 `backend/internal/tools/knowledge_search.go`
 - `ADKSpecialistRunner.Run` 只把工具结果保存进 session，不直接给最终用户答复，`backend/internal/runtime/specialist_runner.go`
-- 最终答复仍要经过 `manager.ComposeFinalReply` 和 `guardFinalAnswerWithTrace`
+- 最终答复仍要经过 `manager.ComposeFinalReply` 和 `guardFinalAnswerWithPlan`
 
 ### 4.8 为什么说 manager compose 和 final guard 不能互相替代
 
@@ -371,9 +371,9 @@ manager compose 解决的是内容组织问题，比如单域、多域、follow-
 
 `项目证据`
 
-- `agentNode` 里先 `runExecutionPlan`，再 `manager.ComposeFinalReply`，`backend/internal/runtime/orchestration_graph.go`
-- `guardNode` 最后调用 `guardFinalAnswerWithTrace`，还是这个文件
-- 输出边界拦截逻辑在 `outputBoundaryGuard`，`backend/internal/runtime/observability.go`
+- `dispatchBatchNode` 派发领域任务，`aggregateNode` 调用 `manager.ComposeFinalReply` 汇总，见 `backend/internal/runtime/orchestration_graph_loop.go`
+- 图返回后，`Executor.Execute` 调用 `guardFinalAnswerWithPlan`，见 `backend/internal/runtime/executor_entry.go`
+- 输出边界拦截逻辑在 `outputBoundaryGuard`，`backend/internal/runtime/final_guard.go`
 
 ## 5. 你要能完整讲出的工程化专题
 
@@ -394,13 +394,13 @@ manager compose 解决的是内容组织问题，比如单域、多域、follow-
 
 一句话：
 
-> 恢复不是一个补丁，而是按失败位置分层设计：preflight 短路、artifact 前移校验、checkpoint resume、guard 阻断。
+> 恢复不是一个补丁，而是按失败位置分层设计：preflight 短路、artifact 前移校验、待答记录恢复、guard 阻断。
 
 展开时讲 4 点：
 
 - 资料不够时短路给用户明确下一步
 - artifact 缺失前移，不把脏输入交给 specialist
-- 交互型中断用 checkpoint 恢复
+- 需要用户补充信息时，将原问和待办存入会话；下一轮选人或补资料后恢复
 - guard 阶段专门处理合同违规和内部细节泄漏
 
 ### 5.3 trace truth layer
@@ -477,7 +477,7 @@ manager compose 解决的是内容组织问题，比如单域、多域、follow-
 
 - 主链落在 `backend/internal/runtime/orchestration_graph.go`
 - 合同落在 `backend/internal/runtime/execution_plan.go`
-- 保护落在 `backend/internal/runtime/observability.go`
+- 保护落在 `backend/internal/runtime/final_guard.go`
 
 ### 6.2 追问：你最满意的工程化取舍是什么
 
@@ -496,7 +496,7 @@ manager compose 解决的是内容组织问题，比如单域、多域、follow-
 `项目证据`
 
 - `ExecutionPlan.FollowupMode` 明确定义在 `backend/internal/runtime/execution_plan.go`
-- `prefillNode`、`agentNode` 统一消费 plan，`backend/internal/runtime/orchestration_graph.go`
+- 准备命盘和领域派发使用同一份计划，见 `backend/internal/runtime/orchestration_graph.go` 和 `backend/internal/runtime/orchestration_graph_loop.go`
 
 ### 6.3 追问：这个项目里你觉得最像生产问题的点是什么
 
@@ -514,7 +514,7 @@ manager compose 解决的是内容组织问题，比如单域、多域、follow-
 
 `项目证据`
 
-- Resume 路径在 `Executor.Resume`
+- 续答入口在 `prepareAssignedTurn`，见 `backend/internal/runtime/assignment_turn.go`
 - artifact 前移校验在 `validatePlanArtifacts`
 - trace 标注在 `annotateApprovedRouteTrace` 和 `emitEventWithTrace`
 
@@ -614,7 +614,7 @@ RAG 是证据增强，不是所有结论的唯一来源。遇到 0 命中时，�
 
 - `annotateApprovedRouteTrace`
 - `emitEventWithTrace`
-- `guardNode` / `agentNode` span
+- 领域派发与最终保护的追踪记录
 
 ### 7.5 场景：如果 specialist 直接输出最终用户答复，会有什么问题
 
@@ -644,7 +644,7 @@ specialist 适合做限域分析，不适合拥有最终答复权。因为最终
 
 `项目证据`
 
-`agentNode` 里在 `runExecutionPlan` 之后仍会 `manager.ComposeFinalReply`
+`aggregateNode` 收齐领域结果后调用 `manager.ComposeFinalReply`。
 
 ### 7.6 场景：如果 route 判成了八字，但 prefill 没拿到八字命盘，你会怎么办
 
@@ -666,7 +666,7 @@ specialist 适合做限域分析，不适合拥有最终答复权。因为最终
 `项目证据`
 
 - `validatePlanArtifacts` 在 `backend/internal/runtime/specialist_runner.go`
-- `primaryArtifactGuard` 在 `backend/internal/runtime/observability.go`
+- `primaryArtifactGuard` 在 `backend/internal/runtime/final_guard.go`
 
 ### 7.7 场景：如果并发执行里一个 domain 失败、另一个成功，你会怎么设计返回策略
 

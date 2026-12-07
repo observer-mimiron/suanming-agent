@@ -1,13 +1,10 @@
 // Package application 包含八字用例层的合同辅助函数。
 //
-// 本文件只保留共享的文本选择、事实摘要和错误分类辅助；
+// 本文件只保留共享的文本选择和错误分类辅助；
 // 不负责改写模型综合结果、接受 partial 输出或执行恢复状态机。
 package application
 
-import (
-	"fmt"
-	"strings"
-)
+import "strings"
 
 const (
 	dynamicFlagMixedConstraint     = "吉中有阻"
@@ -21,22 +18,6 @@ var allowedDynamicConsistencyFlags = []string{
 	dynamicFlagVolatileOpportunity,
 	dynamicFlagLimitationRemains,
 	dynamicFlagStructureOnly,
-}
-
-// strengthEvidenceSummary 把确定性强弱证据压成 renderer 可读的摘要，不替模型作综合判断。
-func strengthEvidenceSummary(yongshen map[string]any) string {
-	strength := strings.TrimSpace(stringValue(yongshen["strength"]))
-	evidence, _ := yongshen["strength_evidence"].(map[string]any)
-	support := intValue(evidence["support_score"])
-	pressure := intValue(evidence["pressure_score"])
-	month := intValue(yongshen["month_score"])
-	root := intValue(yongshen["root_count"])
-	sameElement := intValue(yongshen["same_element"])
-	generate := intValue(yongshen["generate_count"])
-	if strength == "" {
-		return "整体受力仍需保守判断。"
-	}
-	return fmt.Sprintf("日主%s；月令受力 %d，通根 %d 处，同类透干 %d，印星生扶 %d；扶身合计 %d，食伤泄身、财耗与官杀克合计 %d。", strength, month, root, sameElement, generate, support, pressure)
 }
 
 // recoveryReasonText 把内部失败原因转为恢复记录；没有原因时使用固定降级说明。

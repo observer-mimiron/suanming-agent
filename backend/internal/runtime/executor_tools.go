@@ -35,16 +35,17 @@ func (e *Executor) callTool(ctx context.Context, name string, params map[string]
 	return m
 }
 
+// buildToolParams 为本命工具转换出生资料，未知时辰不能按零点发起排盘。
 func buildToolParams(profile map[string]any) map[string]any {
 	year := toFloat(profile["year"])
 	month := toFloat(profile["month"])
 	day := toFloat(profile["day"])
-	hour := toFloat(profile["hour"])
+	hour, hasHour := state.BirthHour(profile["hour"])
 	gender := state.NormalizeGender(profile["gender"])
-	if year == 0 || month == 0 || day == 0 || gender == "" {
+	if year == 0 || month == 0 || day == 0 || !hasHour || gender == "" {
 		return nil
 	}
-	params := map[string]any{"year": year, "month": month, "day": day, "hour": hour, "gender": gender}
+	params := map[string]any{"year": year, "month": month, "day": day, "hour": float64(hour), "gender": gender}
 	if minute, ok := profile["minute"]; ok {
 		params["minute"] = toFloat(minute)
 	}

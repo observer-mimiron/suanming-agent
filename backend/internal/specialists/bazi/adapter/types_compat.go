@@ -1,11 +1,12 @@
 // Package adapter 负责把 runtime 提供的共享能力接到八字 Graph。
 //
-// 本文件只声明领域值对象和 repair/事件端口的窄兼容类型；
+// 本文件适配领域值对象和 repair/事件端口，将 Graph 终态转为带年度覆盖信息的领域结果。
 // 不导入 runtime，不拥有 Manager 会话，也不定义新的 Runner 接口。
 package adapter
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 
 	"github.com/cloudwego/eino/adk"
@@ -78,9 +79,6 @@ func buildBaziFactCapsulePromptView(state baziCharterState, includeDynamic bool)
 }
 func buildDynamicFactsView(input baziCharterInput) map[string]any {
 	return baziapplication.BuildDynamicFactsView(input)
-}
-func buildEvidenceBundleView(bundle baziEvidenceBundle, includeTopics bool) map[string]any {
-	return baziapplication.BuildEvidenceBundleView(bundle, includeTopics)
 }
 func buildBaziRuntimeCatalog(state baziCharterState) baziRuntimeCatalog {
 	return bazidomain.BuildRuntimeCatalog(state)
@@ -254,7 +252,7 @@ type Runner struct {
 	Port RuntimePort
 }
 
-// Run executes one Bazi Graph request using only the shared capabilities injected by runtime.
+// Run 使用注入的能力执行所问八字任务，返回正文明细或执行错误。年度只有盘面事实时同时报告解读缺口。
 func (r *Runner) Run(ctx context.Context, req specialists.Request) (specialists.Result, error) {
 	if r == nil || r.Port.Builder == nil {
 		return specialists.Result{}, fmt.Errorf("bazi adapter runner requires runtime capabilities")
@@ -268,7 +266,7 @@ func (r *Runner) Run(ctx context.Context, req specialists.Request) (specialists.
 		toolRunner: tools.NewToolRunner(r.Port.Registry),
 		port:       r.Port,
 	}
-	result, err := executor.baziGraphRuntimeResult(ctx, r.Port.Sink, req.Session, req.UserMessage)
+	result, err := executor.runBaziDomainGraph(ctx, r.Port.Sink, req)
 	if err != nil {
 		return specialists.Result{}, err
 	}
@@ -276,7 +274,81 @@ func (r *Runner) Run(ctx context.Context, req specialists.Request) (specialists.
 	if err != nil {
 		return specialists.Result{}, err
 	}
-	return specialists.Result{Domain: "bazi", Summary: text}, nil
+	out := specialists.Result{Domain: "bazi", Summary: text, AssignmentID: req.AssignmentID, OwnerID: req.OwnerID}
+	terminal, ok := result.Payload.(*baziInternalGraphState)
+	if ok {
+		recordAnnualMissingInterpretation(&out, terminal)
+		if req.AssignmentID != "" && req.BaziReadingScope == "topic" {
+			out.EvidenceSummary = readingMethodEvidence(terminal)
+		}
+	}
+	if ok && terminal.EvidenceValidated && terminal.DynamicAccepted && terminal.AcceptedDynamic.Source != baziSynthesisSourceFactsOnlyDegraded && terminal.AcceptedDynamic.CurrentTrend != "" && terminal.RecoveryCode == "" {
+		if y := terminal.ChartInput.Liunian["liunian_year"]; y != nil {
+			out.ActualPeriod = fmt.Sprint(y) + "年"
+			if req.AssignmentID != "" && req.Period != "" {
+				out.EvidenceSummary = annualMethodEvidence(terminal, req.Period, out.ActualPeriod)
+			}
+		}
+	}
+	return out, nil
+}
+
+// readingMethodEvidence 区分通过领域合同的解读、它的限定条件与本轮实际检索到的引文。
+// 模型裁断只作为待核验的解释；没有检索到原句时不能把裁断当成独立的古籍出处。
+func readingMethodEvidence(terminal *baziInternalGraphState) string {
+	static := terminal.AcceptedStatic
+	if !terminal.EvidenceValidated || !terminal.StaticAccepted || !static.ContractAudit.Compliant ||
+		terminal.RecoveryCode != "" || static.Source == baziSynthesisSourceFactsOnlyDegraded {
+		return ""
+	}
+	bundle := terminal.ChartState.EvidenceBundle
+	bundle.Background = nil
+	source := baziapplication.BuildEvidenceBundleView(bundle, true)
+	source["领域解读（仍须核对盘面及是否切题）"] = static.PatternOutcome
+	source["盘面强弱依据"] = bazidomain.ChartStrengthEvidence(terminal.ChartState.Input)
+	source["格局是否成立"] = static.PatternEvaluation
+	source["依据与限制"] = static.PatternBasis + "。" + static.CounterEvidence
+	raw, err := json.Marshal(source)
+	if err != nil {
+		return ""
+	}
+	return string(raw)
+}
+
+// annualMethodEvidence 仅向所问年份传递同年已核准的动态解读；检索阶段不符时不附年度引文。
+func annualMethodEvidence(terminal *baziInternalGraphState, requested, actual string) string {
+	dyn := terminal.AcceptedDynamic
+	if requested == "" || actual != requested || !terminal.EvidenceValidated || !terminal.DynamicAccepted ||
+		!dyn.ContractAudit.Compliant || dyn.Source == baziSynthesisSourceFactsOnlyDegraded || terminal.RecoveryCode != "" || dyn.CurrentTrend == "" {
+		return ""
+	}
+	source := map[string]any{}
+	bundle := terminal.ChartState.EvidenceBundle
+	if bundle.Stage == "dynamic" {
+		bundle.Background = nil
+		source = baziapplication.BuildEvidenceBundleView(bundle, true)
+	}
+	source["所问年份"] = actual
+	source["年度解读（仍须核对是否支持具体所问）"] = dyn.LiunianFocus
+	source["趋势"] = dyn.CurrentTrend
+	source["限制与反证"] = dyn.ConsistencyFlags
+	raw, err := json.Marshal(source)
+	if err != nil {
+		return ""
+	}
+	return string(raw)
+}
+
+// recordAnnualMissingInterpretation 告诉主控年度问题只拿到了事实，不能作为已完成的年度解读。
+func recordAnnualMissingInterpretation(out *specialists.Result, terminal *baziInternalGraphState) {
+	if terminal == nil || terminal.ChartState.AnalysisPlan.WriterTemplate != "year" {
+		return
+	}
+	staticFactsOnly := terminal.StaticAccepted && terminal.AcceptedStatic.Source == baziSynthesisSourceFactsOnlyDegraded
+	dynamicFactsOnly := terminal.DynamicAccepted && terminal.AcceptedDynamic.Source == baziSynthesisSourceFactsOnlyDegraded
+	if staticFactsOnly || dynamicFactsOnly {
+		out.MissingSlots = append(out.MissingSlots, specialists.MissingAnnualInterpretation)
+	}
 }
 
 // EventSink is the runtime-owned event callback projected into the adapter.

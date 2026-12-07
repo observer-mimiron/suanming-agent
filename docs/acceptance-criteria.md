@@ -1,6 +1,24 @@
 # 验收标准
 
-> 按当前架构 `thin supervisor + manager-owned runtime orchestrationGraph + bounded specialist runners` 组织的验收用例。覆盖路由、执行、知识检索、降级、前端、上下文六大类。
+> 按当前架构 `thin supervisor + manager-owned runtime orchestrationGraph + bounded specialist runners` 组织的验收用例。覆盖路由、领域执行、知识检索、降级、前端、上下文和结构化输出。各项描述预期行为，实际验收结果见[项目状态](../PROGRESS.md)。
+
+## 多任务编排的离线验收
+
+| 输入或故障 | 通过条件 |
+| --- | --- |
+| 明确问八字并给全生辰，方法名后换成空格、全角空格或制表符 | 首轮只有一条正文，包含四柱、日主与初读。重新加载同一会话，仍可直接查询日主。 |
+| 已排本人八字后再问“我的日主是什么？只回答这个问题”或“我的四柱是什么？只给四柱就好” | 直接返回该盘字段，不调用模型。问题同时要求解读、涉及其他对象或仍有待答项时走原有审批。 |
+| 路由把“小麦、豆豆……我想看看她明年的学业”拆成两项，或在二选一澄清里使用非逐字引用 | 原话能确定同一问题和两个候选时，只问指谁。用户答“不是豆豆，是小麦”后，资料只归到小麦。 |
+| 两位姐妹的对照缺妹妹资料 | 交付姐姐可核实的部分并询问妹妹。服务重新读取会话后，资料写入妹妹，姐姐已交付的解读可按引用复用。 |
+| 这轮同时介绍姐姐、妹妹，然后问“她明年的学业” | 先问“你指的是姐姐还是妹妹？”。等待时没有盘面和出生资料写入。 |
+| 回答“那先看妹妹”，说明想看读书会不会太累，给出生年月日、性别、出生地 | 只问妹妹的出生时间。已有旧时辰时，用户明确说出生几点仍要问家人，保存待确认状态。重新读取会话后补“10点”，交给专家的问题仍是妹妹明年的学业压力。 |
+| 同时用八字、紫微看带新人容易踩的坑，最后要一条明天能试的建议 | 两位专家各收到同一人的资料。两项依据均核实才给建议；紫微补答仍缺依据时，保留已核实的八字解读。 |
+| 两位专家意见一致或冲突，或只有一方成功 | 综合保留来源和分歧。单方成功时给出该方结果并指出对照缺失。 |
+| 补答仍不支持某条建议，或第二次核验不可用 | 保留独立通过的段落，删除依赖缺失前提的建议。最多两次批量语义核验。 |
+| 首次尝试回传另一人的盘面或私密文字 | 完成核验前客户端收不到尝试产生的内容，仅在重试成功后发布所问人的盘面一次。 |
+| 年份错配、超时、第七项请求 | 年份矛盾最多补答一次。成功任务照常交付，未完成项有说明。迟到的工作不能再写会话或推送。 |
+
+三次 Flash 失败回包的离线复验见[聊天回放](../backend/internal/handler/live_replay_test.go)。其他入口回放见 [HTTP 用例](../backend/internal/handler/assignment_chat_test.go)，补答、故障与事件隔离见 [运行时用例](../backend/internal/runtime/assignment_delivery_test.go)。模型识别话外意图、引文是否充分支持建议，以及自然表达质量仍需真人评阅真实模型输出。
 
 ## AC-1：路由审批
 
@@ -22,14 +40,15 @@
 ### AC-1.7 近期运势综合分类
 - **Given** 用户分别询问“本月运势如何”“这个面试能不能成”“最近身体健康如何”“分析八字”
 - **When** RouteAdvisor 和 Policy Gate 完成本轮路由
-- **Then** 四类路线分别为 `period_fortune`（bazi primary + ziwei support + qimen none）、`event_question`（qimen primary + profile none）、`health_risk`（bazi primary + ziwei support + health_observation）和 `natal_chart`（仅用户明确的方法）
+- **Then** 四类路线分别为 `period_fortune`（按本轮的出生盘方法解读，只有要求跨方法时才复核）、`event_question`（qimen primary + profile none）、`health_risk`（按本轮方法并保留 health_observation 边界）和 `natal_chart`（仅用户明确的方法）
 - **And** “用八字看看最近身体”仍归入 `health_risk`，不因方法词改成普通出生盘
 - **And** `collect_profile`、`amend_profile` 和澄清短路不伪装成四类咨询，也不创建 specialist plan
 
-### AC-1.4 误路由纠偏
-- **Given** 用户首轮消息包含出生时间，但 RouteAdvisor 误判为 interpret_chart
-- **When** Policy Gate 检测到出生信息
-- **Then** 强制改写为 collect_profile
+### AC-1.4 首轮生辰与用户要求
+
+- **Given** 用户明确要求用八字解读，并提供完整生辰、性别和地点
+- **When** 主控核对对象和资料
+- **Then** 进入完整八字解读。若只问一个盘面字段，则仅返回该字段；若缺排盘资料，则追问缺项。
 
 ### AC-1.5 低置信度强制澄清
 - **Given** RouteAdvisor 返回低置信度
@@ -109,12 +128,12 @@
 ### AC-2.12 BaZi 确定性裁断 V2
 - **Given** 用户请求完整八字解读
 - **When** runtime 执行八字内部图
-- **Then** trace 记录 `bazi.loop_step`、`bazi.next_action`、`bazi.termination_reason`；实际路径由 `decide_next` 按 state 选择 `analysis_plan`、`evidence_action`、`static_judgment`、`dynamic_judgment`、`repair`、`recover_facts` 或 `render`，编译上限为 24 步
+- **Then** trace 记录 `bazi.loop_step`、`bazi.next_action`、`bazi.termination_reason`；实际路径由 `decide_next` 按 state 选择 `analysis_plan`、`evidence_action`、`static_judgment`、`lifetime_dayun_judgment`、`dynamic_judgment`、`repair`、`recover_facts` 或 `render`，业务决策上限为 24 步，框架节点访问另计
 - **And** `contract_check` 只校验并写入 failure；模型候选的 `parse_error`、`schema_error`、`projection_mismatch`、`method_contract`、`evidence_overclaim`、`domain_unauthorized` 和 `fact_conflict` 都携带有界反馈进入 repair，单字段和单轮均最多 2 次；工具、持久资产或确定性规则互相冲突时标记 `deterministic_conflict` 并直接停止
 - **And** outer `orchestration` trace 记录 `orchestration.loop_step`、`orchestration.next_action`、`orchestration.termination_reason`，编译上限为 16 步；`final_guard` 在 Graph `Invoke` 后执行，最终 `text` 只发送一次
-- **And** 2026 流年只引用 runtime 绑定的甲午运，不得引用 `dayun[0]`；完整大运目录只展示确定性事实
+- **And** 流年只引用按该盘交运日期和所问年份绑定的大运。例如样本在 2026 年处于甲午运时，不得取 `dayun[0]` 代替。全程大运的有据解读与该年走势分别验收
 - **And** 当前大运只能输出 `repair|assist|maintain|disturb|suppress` 承接状态，不得改写本命结构
-- **And** 官星未透时，静态原局风险必须为 `withheld`；岁运风险仅能在当前大运和流年关系已绑定时表达为条件风险
+- **And** 官星透藏以已计算的盘面字段为依据。岁运风险仅能在大运与流年关系已绑定时表达为条件风险
 - **And** 用户可见依据不得包含 `dayun[0].gan_zhi` 等内部路径，主轴只在总览结论中出现一次
 
 ### AC-2.13 八字追问直接回答边界
@@ -127,19 +146,20 @@
 ## AC-3：知识检索
 
 ### AC-3.1 基本检索
+
 - **Given** specialist 调用 `knowledge_search`
-- **When** MCP 知识库返回结果
-- **Then** 返回 `passages` 列表，每项包含 `content` 和 `source`
+- **When** 后端请求知识库的 `GET /api/wiki/retrieve`
+- **Then** 工具返回 `passages` 列表，每项包含 `content`、`source`，有短引文时还包含 `quote`。
 
-### AC-3.2 检索降级
-- **Given** MCP search 端点不可用
-- **When** `knowledge_search` 调用失败
-- **Then** 自动降级到 `/api/wiki/search` REST API
+### AC-3.2 无命中与服务异常
 
-### AC-3.3 检索失败不阻塞
-- **Given** 知识库完全不可用
-- **When** `knowledge_search` 调用
-- **Then** 返回空 `passages` 且 `fallback=true`，不直接抛出错误终止整轮
+- **Given** 检索请求成功但没有可用片段
+- **Then** 返回空的 `passages`。请求超时、HTTP 错误和响应解析失败应记录对应错误，不能据此断言库里没有材料。
+
+### AC-3.3 可选证据降级
+
+- **Given** 八字解读已取得有效命盘，检索可选参考材料时服务不可用
+- **Then** 检索工具上报错误。该次取证耗尽可用尝试后，领域流程可沿已有盘面继续解读，答复不得引用未取得的原文。通过通用 ADK 工具适配器调用时，工具执行失败会被投影为带 `fallback: true` 的空结果。
 
 ### AC-3.4 检索结果注入指令
 - **Given** `knowledge_search` 返回 passages
@@ -149,14 +169,14 @@
 ## AC-4：降级与容错
 
 ### AC-4.1 Supervisor ADK 自纠错
-- **Given** ADK route engine 的结构化输出校验失败
+- **Given** ADK 调用返回可转成校正反馈的合同错误
 - **When** route engine 检测到错误
 - **Then** 提取反馈并以同一消息做一次本地重试
 
 ### AC-4.2 Route 降级链
 - **Given** ADK structured route 不可用
 - **When** supervisor 回退
-- **Then** 进入 `textDecide -> fallbackExtract -> safeFallback` 降级链
+- **Then** 遇到可恢复的格式问题时转文本决策，必要时再做聚焦提取。存在保守路由时标记降级；模型服务拒绝请求且无可用路由时报告错误并结束本轮
 
 ### AC-4.3 失败不污染旧状态
 - **Given** 排盘过程中发生错误
@@ -171,14 +191,15 @@
 ## AC-5：SSE 与前端
 
 ### AC-5.1 结构化事件流
-- **Given** 一轮完整对话
-- **When** runtime 从 preflight 执行到 done
-- **Then** SSE 流中包含 `thinking / tool_call / component / text / done` 事件
 
-### AC-5.2 流式回答
-- **Given** specialist 生成回答
-- **When** LLM 以 streaming 模式输出
-- **Then** 前端逐步渲染文本
+- **Given** 一次正常完成的聊天请求
+- **Then** 收到本轮正文 `text` 和结束事件 `done`。调用工具或展示命盘时，另外核对对应的 `tool_call` 或 `component`。无需排盘的回复可以没有工具事件。
+
+### AC-5.2 最终答复交付
+
+- **Given** 专家返回候选答复
+- **When** 主控核验并完成本轮交付
+- **Then** 前端收到一条最终正文。处理进度和盘面卡可以先到，候选草稿不会逐字显示。
 
 ### AC-5.3 八字命盘卡渲染
 - **Given** SSE 推送 `bazi-chart` component 事件
@@ -207,8 +228,8 @@
 ### AC-7.1 Draft-07 Schema 单一来源
 - **Given** 四个 BaZi JSON Mode 节点或 Supervisor text fallback 需要结构化输出
 - **When** 构建 prompt 或校验模型原始 content
-- **Then** 两者都读取仓库内同一份嵌入式 Draft-07 JSON Schema 原文；V2 的 analysis、evidence、static、dynamic 节点各有独立 `bazi-*.schema.json` 文件，Schema 由 gojsonschema 校验，不能由 DTO 反射或 prompt 字段表生成旁路
-- **And** registry 不注册已删除的 canonical/audit Schema，活跃节点只能使用 analysis、evidence、static、dynamic 四份 Schema
+- **Then** 每个节点的提示与校验共用该节点注册的 Draft-07 Schema；证据规划、本命、全程大运和当期动态各有独立 `bazi-*.schema.json` 文件，Schema 由 gojsonschema 校验，不能由 DTO 反射或 prompt 字段表生成旁路
+- **And** registry 不注册已删除的 canonical/audit Schema，八字模型使用上述四份 Schema；analysis_plan 由代码选择范围
 - **And** 当前传输仍是 DeepSeek Chat Completions response_format: {"type":"json_object"}，不是 provider-native Strict JSON Schema
 
 ### AC-7.2 原始 JSON 严格拒绝
@@ -220,8 +241,8 @@
 ### AC-7.3 引用 catalog 与 repair 边界
 - **Given** 模型输出未声明 fact_ref、relation_ref 或 claim_ref
 - **When** generic runtime catalog 校验
-- **Then** 返回 undeclared_fact_claim；canonical synthesis 最多按 schema repair 重跑一次，并携带当轮允许 ID
-- **And** fact_value_mismatch、方法合同冲突不通过改措辞重试；“丙戌火局”不依赖专项 validator
+- **Then** 拒绝该候选，并按失败类型修复对应节点；受同一阶段和整轮各两次的预算限制
+- **And** 修复模型候选时仍以已绑定的事实和允许引用为准；确定性工具或资产相互冲突时直接停止
 
 ### AC-7.4 Transport 与业务 repair 分离
 - **Given** transport transient 或 schema/reference contract failure
@@ -242,9 +263,10 @@
 ## AC-6：上下文工程
 
 ### AC-6.1 滚动摘要
-- **Given** 会话超过 8 轮
-- **When** 第 9 轮触发
-- **Then** 前 4 轮写入 `RunningSummary`，保留最近 4 轮原文
+
+- **Given** 用户消息和助手答复各计一条，`RecentTurns` 已有 30 条
+- **When** 新的一问一答保存成功并触发窗口维护
+- **Then** 成功摘要时，将最早两条合入 `RunningSummary`，保留最近 30 条。没有摘要模型或摘要失败时，把溢出的原文放回窗口。
 
 ### AC-6.2 历史上下文注入
 - **Given** 会话包含 `RunningSummary` 和 `RecentTurns`
@@ -268,22 +290,15 @@
 
 ## Smoke Regression Coverage
 
-官方 smoke suite 当前先覆盖本地可稳定运行的最小主链行为：
+`make regression` 先跑 Go 合同测试，再回放[聊天冒烟集](../eval/datasets/regression/chat-smoke.json)。冒烟题包括已有命盘的追问、本人日主查值、紫微、闲聊、术语解释和奇门问事；逐题断言由该 JSON 定义。
 
-- conservative clarification fallback
-- route-decision emission
-- degraded follow-up / explanation / retrieval / qimen prompts do not crash
-- successful stream completion
-- 八字普通结构追问覆盖静态直接回答回退和无时间范围时不追加动态资料缺口：`TestRunFinalWriter_TopicFallbackUsesStaticConclusion`、`TestManager_DynamicFactsNoticeRequiresExplicitTimeScope`
-- 多对象、资料修订、解读来源与奇门 Case 隔离：`TestExecutionPlan_SubjectAssetConversationRegression`
+是否回答完整另由[主评测与评分器](../eval/README.md)核对。多对象与资料版本隔离还可单独运行 `TestExecutionPlan_SubjectAssetConversationRegression`。
 
 ## 验证命令
 
 ```bash
 go test ./backend/... -v
-go build ./backend/cmd/server/
+make build
 python3 -m unittest eval/runner/test_run_langfuse_eval.py -v
-cd web && npm run test:unit
-cd web && npx vue-tsc --noEmit
-cd web && npm run build
+(cd web && npm run test:unit && npm run build)
 ```

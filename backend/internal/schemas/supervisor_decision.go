@@ -2,20 +2,24 @@
 
 package schemas
 
+import "github.com/observer-mimiron/suanming-agent/internal/contracts"
+
 // SupervisorDecision 是 LLM supervisor 的结构化路由输出。
 // 包含三层决策：L0 对话意图、L1 领域、L2 任务、L3 槽位/提示。
 // 注：引导动作（offer_consult / choose_topic / collect_slot / guided_fallback）已移至 code-side guidance 状态机。
 type SupervisorDecision struct {
-	ConversationIntent    string        `json:"conversation_intent"`
-	PrimaryDomain         string        `json:"primary_domain"`
-	SecondaryDomains      []string      `json:"secondary_domains"`
-	TaskIntent            string        `json:"task_intent"`
-	NeedsClarification    bool          `json:"needs_clarification"`
-	ClarificationQuestion string        `json:"clarification_question"`
-	Parallelizable        bool          `json:"parallelizable"`
-	Confidence            float64       `json:"confidence"`
-	Slots                 DecisionSlots `json:"slots"`
-	PolicyHints           PolicyHints   `json:"policy_hints"`
+	PendingAction         string                 `json:"pending_action,omitempty"`
+	AnswerParts           []contracts.AnswerPart `json:"answer_parts,omitempty"`
+	ConversationIntent    string                 `json:"conversation_intent"`
+	PrimaryDomain         string                 `json:"primary_domain"`
+	SecondaryDomains      []string               `json:"secondary_domains"`
+	TaskIntent            string                 `json:"task_intent"`
+	NeedsClarification    bool                   `json:"needs_clarification"`
+	ClarificationQuestion string                 `json:"clarification_question"`
+	Parallelizable        bool                   `json:"parallelizable"`
+	Confidence            float64                `json:"confidence"`
+	Slots                 DecisionSlots          `json:"slots"`
+	PolicyHints           PolicyHints            `json:"policy_hints"`
 }
 
 // DecisionSlots 存储 supervisor 从用户消息中提取的结构化槽位值。
@@ -29,6 +33,7 @@ type DecisionSlots struct {
 
 // PolicyHints 是通知策略门控的可选行为标志。
 type PolicyHints struct {
+	BaziTopicOnly          bool   `json:"bazi_topic_only,omitempty"` // 仅限本轮已明确的本命专题，缺省时领域侧沿用既有判断。
 	NeedsKnowledge         bool   `json:"needs_knowledge"`
 	NeedsQimen             bool   `json:"needs_qimen"`
 	QimenMode              string `json:"qimen_mode,omitempty"`

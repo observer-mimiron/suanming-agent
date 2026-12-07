@@ -595,7 +595,7 @@ RAG 不能只评最终文案，要把检索链和生成链拆开评。
 
 在这个项目里可以映射成：
 
-1. `eval/datasets/*.json` 做最小离线样本
+1. `eval/datasets/agent-eval.json` 定义主评测问题，`eval/datasets/regression/` 保存技术专项；回放真实 Agent 时会请求服务
 2. Langfuse 的 dataset run 和 score 承接对比
 3. trace / session 承接真实线上路径观察
 
@@ -630,7 +630,7 @@ RAG 不能只评最终文案，要把检索链和生成链拆开评。
 这个项目里你可以这样讲：
 
 1. Go 合同测试保证关键结构不乱
-2. `eval/datasets/*.json` 做样本回归
+2. 主评测和技术专项按各自题集回放，见[评测说明](../../eval/README.md)
 3. Langfuse 负责 trace、session、dataset run、score
 4. 本地 trace 和 debug 面板负责排障
 

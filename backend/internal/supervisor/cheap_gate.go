@@ -1,9 +1,9 @@
-// This file belongs to the route approval layer.
-// It owns cheap follow-up gate behavior for this package.
-// It approves routes; execution contracts are built later by Manager.
+// 本文件属于路由准入层，负责判断明确延续上一次咨询的短追问。
+// 话题或意图不明时交回正常路由，不以历史命盘代替本轮意图。
 package supervisor
 
 import (
+	"regexp"
 	"strings"
 
 	"github.com/observer-mimiron/suanming-agent/internal/contracts"
@@ -22,6 +22,9 @@ var cheapGateCrossDomainMarkers = []string{
 	"多领域",
 }
 
+// explicitFollowup 只复用已知咨询主题或明确指向上一个结论的追问。
+var explicitFollowup = regexp.MustCompile(`^(?:(?:那|那么)?(?:我的)?(?:事业|财运|感情|婚姻|学业|工作)(?:呢|怎么样|如何)|(?:那这块|刚才这点|刚才的结论)(?:能|可以)?(?:再)?(?:展开|解释|说说)(?:解释)?(?:一下)?(?:吗)?)[？?。！!]*$`)
+
 // tryCheapFollowupRoute 在极窄的 follow-up 场景下直接复用上一轮执行合同，
 // 避免每次追问都重新跑完整 supervisor LLM 路由。
 //
@@ -30,12 +33,12 @@ var cheapGateCrossDomainMarkers = []string{
 //   - 一旦出现补资料、显式换术数、时机类问题或多域诉求，立即回退到完整路由链
 func (c *Client) tryCheapFollowupRoute(msg string, st *state.SessionState) (policy.ApprovedRoute, bool) {
 	trimmed := strings.TrimSpace(msg)
-	if st == nil || trimmed == "" {
+	if st == nil || st.Pending != nil || len(st.Execution.Assignments) > 1 || !explicitFollowup.MatchString(trimmed) || policy.IsConversationOnly(st.Routing.ConversationIntent) {
 		return policy.ApprovedRoute{}, false
 	}
 
 	snapshot := st.Execution
-	if !snapshot.HasSignal() || !snapshot.Gate.Admitted {
+	if !snapshot.HasSignal() || !snapshot.Gate.Admitted || len(snapshot.SecondaryDomains) > 0 || len(snapshot.Domains) > 1 {
 		return policy.ApprovedRoute{}, false
 	}
 	if !policy.ValidConsultationKind(snapshot.ConsultationKind) {
@@ -73,7 +76,7 @@ func (c *Client) tryCheapFollowupRoute(msg string, st *state.SessionState) (poli
 	if intent.MentionsBaziMethod(trimmed) || intent.MentionsZiweiMethod(trimmed) || intent.MentionsQimenMethod(trimmed) {
 		return policy.ApprovedRoute{}, false
 	}
-	if isEventQuestion(trimmed) || mentionsHealthRisk(trimmed) || isNatalChartRequest(trimmed) {
+	if intent.IsEventQuestion(trimmed) || intent.MentionsHealthRisk(trimmed) || isNatalChartRequest(trimmed) {
 		return policy.ApprovedRoute{}, false
 	}
 	if intent.HasTimingFocus(trimmed) || intent.ContainsTimingKeyword(trimmed) {
@@ -97,6 +100,7 @@ func (c *Client) tryCheapFollowupRoute(msg string, st *state.SessionState) (poli
 			TargetSubject: firstNonEmptyLocal(snapshot.TargetSubject, st.Subject),
 		},
 		PolicyHints: schemas.PolicyHints{
+			BaziTopicOnly:          snapshot.PrimaryDomain == "bazi" && snapshot.ConsultationKind == contracts.ConsultationKindNatalChart && intent.NatalTopicOnly(trimmed, true),
 			NeedsQimen:             snapshot.QimenMode != "" && snapshot.QimenMode != "none",
 			QimenMode:              firstNonEmptyLocal(snapshot.QimenMode, "none"),
 			ProfileRequirement:     snapshot.Gate.ProfileRequirement,

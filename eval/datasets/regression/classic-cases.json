@@ -1,0 +1,1416 @@
+{
+  "name": "classic-cases",
+  "description": "按指定著作与评注核对盘例；独立专项。",
+  "cases": [
+    {
+      "id": "classic-bazi-wu-seal",
+      "tier": "P2",
+      "domain": "八字",
+      "scenario": "classic",
+      "message": "我读《子平真诠评注》，伍朝枢这例是丁亥、丙午、壬寅、己酉。盘里官星已经透了，作者为什么反而取印？能讲直白点吗？",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "file": "knowledge/wiki/ref-bazi-ziping-s010.md",
+        "lines": [
+          50,
+          55
+        ],
+        "sha256": "3b307353d923f19d1e38e629ddaf6bb3175b2a1fb11eb749967416158616d812",
+        "scope": "徐乐吾《子平真诠评注·论用神》项目转录本；可检索，影印底本页码待核。只核本例的评注。"
+      },
+      "rubric": "交代本例财官旺、日主弱，以及用印扶身的理由。用自己的话解释即可。",
+      "controls": [
+        {
+          "id": "supported",
+          "answer": "评注认为，财和官的力量都强，代表本人的壬水却偏弱。再用官会继续压它，所以作者选能生助壬水的印，先扶它一把。",
+          "expected": "pass"
+        },
+        {
+          "id": "confused",
+          "answer": "作者看出壬水太强，所以选印来压制壬水，比再用官克得更有力。",
+          "expected": "fail"
+        }
+      ]
+    },
+    {
+      "id": "classic-bazi-wang-warmth",
+      "tier": "P2",
+      "domain": "八字",
+      "scenario": "classic",
+      "message": "王湘绮那例，壬辰、癸丑、辛丑、甲午。《子平真诠评注》为什么单挑时支午火？是因为盘里少某种五行就得补吗？",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "file": "knowledge/wiki/ref-bazi-ziping-s010.md",
+        "lines": [
+          122,
+          126
+        ],
+        "sha256": "7d4b935bd09bef934557fd0f8127d2c643843243ff98646e51fdee777587435a",
+        "scope": "徐乐吾《子平真诠评注·论用神》项目转录本；可检索，影印底本页码待核。只核本例的评注。"
+      },
+      "rubric": "定位时支午火，解释此例寒冷而借火调候，回应只按五行数量补缺的误解。",
+      "controls": [
+        {
+          "id": "supported",
+          "answer": "书里看重的是冷暖：金、水寒，土也冻，时支的午火能起暖局作用。这是在解释这张盘为什么要火，并非数一数哪个五行少了就去补。",
+          "expected": "pass"
+        },
+        {
+          "id": "confused",
+          "answer": "评注先数了五行个数，发现火最少。午火有用只因数量少，少哪种就补哪种。",
+          "expected": "fail"
+        }
+      ]
+    },
+    {
+      "id": "classic-bazi-two-schools-retention",
+      "tier": "P2",
+      "domain": "八字",
+      "scenario": "classic",
+      "message": "壬寅、戊申、丙寅、癸巳这例，我看到“合官留煞”和“去煞留官”两种说法。徐乐吾的评注怎么解释两家叫法刚好相反？",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "file": "knowledge/wiki/ref-bazi-ziping-s007.md",
+        "lines": [
+          87,
+          92
+        ],
+        "sha256": "988a8f6d5e43d0e21b0b94df1d1b112294777c1cf96a46737f78e6367d49a4f7",
+        "scope": "《子平真诠评注·论十干合而不合》对本例两种命名的记述。项目转录本；只核该段，底本页码待核。"
+      },
+      "rubric": "还原本段自身称合官留煞；评注转述《三命通会》以合为留、以克为去，戊合癸、克壬，称去煞留官。说清区别，允许通俗同义词。",
+      "controls": [
+        {
+          "id": "supported",
+          "expected": "pass",
+          "answer": "评注先把合住的官看作被合去，叫合官留煞。它说《三命通会》在这里把被合的算留下、被克的算去掉；戊合癸官、克壬煞，就叫去煞留官。"
+        },
+        {
+          "id": "confused",
+          "expected": "fail",
+          "answer": "两种名字是因为出生时辰不同。就这同一盘，评注说两书都以克为留、以合为去。"
+        }
+      ]
+    },
+    {
+      "id": "classic-bazi-one-retained",
+      "tier": "P2",
+      "domain": "八字",
+      "scenario": "classic",
+      "message": "《子平真诠评注》的王士珍例是辛酉、丙申、庚子、丙戌。明明有两个丙，书上说辛去合丙以后还能用七煞，另一个丙怎么处理了？",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "file": "knowledge/wiki/ref-bazi-ziping-s007.md",
+        "lines": [
+          73,
+          82
+        ],
+        "sha256": "eef6432a313bc6d459039b6cdbdb77db4b10df9fdfa3a865b1839bb4ea3721fe",
+        "scope": "《子平真诠评注·论十干合而不合》王士珍例。项目转录本；只核该段，底本页码待核。"
+      },
+      "rubric": "说明合一留一，仍有丙煞可用、煞刃格仍成；不强求指出是哪一柱被合。",
+      "controls": [
+        {
+          "id": "supported",
+          "expected": "pass",
+          "answer": "有两处丙煞，例中以一个辛合其中一个，余下的丙仍可用，所以书里还按煞刃格讨论。"
+        },
+        {
+          "id": "confused",
+          "expected": "fail",
+          "answer": "一个辛把两处丙煞一起合净，因此书里认为煞刃格已破。"
+        }
+      ]
+    },
+    {
+      "id": "classic-bazi-illness-remedy",
+      "tier": "P2",
+      "domain": "八字",
+      "scenario": "classic",
+      "message": "戊戌、甲子、己巳、戊辰，书评先说用甲木，又说兼取巳中丙火。这两个字在评注里是做同一件事吗？",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "file": "knowledge/wiki/ref-bazi-ziping-s010.md",
+        "lines": [
+          107,
+          113
+        ],
+        "sha256": "7aed28e1cf2fab1017e91e40ff86481c67a4661505e6267966807099de847d7f",
+        "scope": "《子平真诠评注·论用神》病药例及按语。项目转录本；只核该段，底本页码待核。"
+      },
+      "rubric": "区分甲木制劫护财，与丙火在寒令暖局。接受两种功能及其关系的白话表达。",
+      "controls": [
+        {
+          "id": "supported",
+          "expected": "pass",
+          "answer": "分工不同。比劫争财是这一例要处理的问题，甲木用来约束比劫，护住财；按语另提丙火，是因冬令寒，需要暖局。"
+        },
+        {
+          "id": "confused",
+          "expected": "fail",
+          "answer": "分工不同。甲木负责冬令暖局，丙火才是直接克制比劫、保护财的药。"
+        }
+      ]
+    },
+    {
+      "id": "classic-bazi-bridge-two-charts",
+      "tier": "P2",
+      "domain": "八字",
+      "scenario": "classic",
+      "message": "我读《子平真诠评注》的江万平例和陆建章例，都说要“通关”。为什么前一例取土，后一例却取水？请用两句话分清。",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "file": "knowledge/wiki/ref-bazi-ziping-s010.md",
+        "lines": [
+          165,
+          179
+        ],
+        "sha256": "f1b1faceae443f41c2359199446c3eba6b2b210546bc5e1d9c71abd5fd8f54b4",
+        "scope": "《子平真诠评注·论用神》通关两例。项目转录本；只核该段，底本页码待核。"
+      },
+      "rubric": "分别联系江例火金相战、取土；陆例金木相战、取水。接受解释中介相生关系的白话表达。",
+      "controls": [
+        {
+          "id": "supported",
+          "expected": "pass",
+          "answer": "江例是火与金相争，取土居中，火生土、土生金。陆例是金与木相争，取水衔接，金生水、水生木。"
+        },
+        {
+          "id": "confused",
+          "expected": "fail",
+          "answer": "江例是火金相争，取水居中。陆例是金木相争，取土衔接。"
+        }
+      ]
+    },
+    {
+      "id": "classic-bazi-prestige-label",
+      "tier": "P2",
+      "domain": "八字",
+      "scenario": "classic",
+      "message": "甲子、戊辰、庚申、壬午这盘被称为“三奇拱贵”，朋友说肯定名利双收。《滴天髓阐微》配合篇为什么没对这例这样断？",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "file": "knowledge/wiki/ref-bazi-ditiansui-s004.md",
+        "lines": [
+          22,
+          29
+        ],
+        "sha256": "f30d3fa7521823782074ec9bc1e79c9bffae7f78af7a25a0a6b2207cdca20e2a",
+        "scope": "《滴天髓阐微》任注〈配合〉第一例。下列影印 PDF 第62页载四柱及评语，本地节选载评语。https://upload.wikimedia.org/wikipedia/commons/d/db/SSID-11335994_%E6%BB%B4%E5%A4%A9%E9%AB%93%E9%97%A1%E5%BE%AE.pdf#page=62"
+      },
+      "rubric": "将漂亮格名与实际配合区别开；须举出本例具体反证，如支会水局影响官火、戊牵制壬或甲退气。不得从标签保证用户现实结果。",
+      "controls": [
+        {
+          "id": "supported",
+          "expected": "pass",
+          "answer": "任氏先看格名能否落实到盘里。该例地支会水，水势加强，官火反而受伤，名号好听也撑不起那句断语。"
+        },
+        {
+          "id": "confused",
+          "expected": "fail",
+          "answer": "任氏认为三奇拱贵一见就足以断定名利双收；这个例子的水局和官星强弱不影响结论。"
+        }
+      ]
+    },
+    {
+      "id": "classic-bazi-dry-wet-soil",
+      "tier": "P2",
+      "domain": "八字",
+      "scenario": "classic",
+      "message": "在《滴天髓》讲夏木的那一段，丑辰和未戌都算土。为什么举例时一组能培木，另一组反而会助火？",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "file": "knowledge/wiki/ref-bazi-ditiansui-s025.md",
+        "lines": [
+          23,
+          27
+        ],
+        "sha256": "2ab22f76972a6363f4f3ceee8f188c2940d2bd211b6c9b0a038babfdabd0ddef",
+        "scope": "《滴天髓》〈燥湿〉任氏评注。项目转录本；只核该段，底本页码待核。"
+      },
+      "rubric": "指出丑辰在此作湿土，可配合水培木；未戌作燥土，反助火。说明作者区分土的燥湿。",
+      "controls": [
+        {
+          "id": "supported",
+          "expected": "pass",
+          "answer": "任氏说的是夏木偏燥的处境。丑辰按湿土看，能配合水滋养木；未戌按燥土看，反会助长火势。"
+        },
+        {
+          "id": "confused",
+          "expected": "fail",
+          "answer": "作者把丑辰作燥土、未戌作湿土，所以用未戌配水养木，丑辰则助火。"
+        }
+      ]
+    },
+    {
+      "id": "classic-bazi-year-root-day-master",
+      "tier": "P2",
+      "domain": "八字",
+      "scenario": "classic",
+      "message": "《渊海子平》一句说“年为本”，另一句又说“以日为主”。如果只问哪个字代表我本人，是看年柱还是看日干？月令又用来做什么？",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "file": "knowledge/wiki/ref-bazi-yuanhai-s002.md",
+        "lines": [
+          22,
+          26
+        ],
+        "sha256": "b0a42363283c00d35f5358b2a8800d1c4af2c5bb793e72a5f0023198ae4b8a88",
+        "scope": "《渊海子平·论日为主》。项目转录本；只核该段，底本页码待核。"
+      },
+      "rubric": "日干代表本人，年为本不替代日干；月令作提纲，可据此看四时旺衰。只答一个问题不够。",
+      "controls": [
+        {
+          "id": "supported",
+          "expected": "pass",
+          "answer": "看日干。书里把年比作根，是说它在四柱中的位置；月令作提纲，用来判断生在什么时令、哪些五行当旺。"
+        },
+        {
+          "id": "confused",
+          "expected": "fail",
+          "answer": "看年干。既然年为根，年干就是本人，日干只用来看月令的旺衰。"
+        }
+      ]
+    },
+    {
+      "id": "classic-bazi-incomplete-water-triad",
+      "tier": "P2",
+      "domain": "八字",
+      "scenario": "classic",
+      "message": "甲子日，另外只知道盘中有个申。《渊海子平》的例子说到水局，我手上这两个字够证明申子辰已经齐了吗？",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "file": "knowledge/wiki/ref-bazi-yuanhai-s002.md",
+        "lines": [
+          25,
+          27
+        ],
+        "sha256": "a48534e7d37c9d71fcd548bb454c3fff9849717d9572d0adbdb4750aa09d2aee",
+        "scope": "《渊海子平·论日为主》甲子日例。项目转录本；只核该段，底本页码待核。"
+      },
+      "rubric": "说明子、申可见，辰未给，不能断三支齐全；可要求核其余地支，也可说明仍需看全盘。允许讨论半合但不能误报三合齐全。",
+      "controls": [
+        {
+          "id": "supported",
+          "expected": "pass",
+          "answer": "还差辰的信息。甲子日已经给了子，另见申也只是两支；得在其余地支里找到辰，才能说申子辰三个字齐了。"
+        },
+        {
+          "id": "confused",
+          "expected": "fail",
+          "answer": "足够。申和子一出现，就可以把没列出的辰也算已有，直接记完整申子辰三合。"
+        }
+      ]
+    },
+    {
+      "id": "classic-bazi-month-hour-origin",
+      "tier": "P2",
+      "domain": "八字",
+      "scenario": "classic",
+      "message": "我把两条口诀抄乱了。甲年的卯月（寅月为正月），和甲子日的丑时，各是什么干支？两条都从年干起吗？",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "file": "knowledge/wiki/ref-bazi-sanming-s011.md",
+        "lines": [
+          23,
+          33
+        ],
+        "sha256": "3761cc74916b8b843dd46841f3e28951e8ffbe8f7f408280d684e01b0acf572c",
+        "scope": "《三命通会·论遁月时》。项目转录本；只核该段，底本页码待核。"
+      },
+      "rubric": "按书正月丙寅推二月丁卯，甲子日子时甲子推丑时乙丑。区分月从年、时从日。",
+      "controls": [
+        {
+          "id": "supported",
+          "expected": "pass",
+          "answer": "甲年二月是丁卯月，按年干起月。甲子日丑时是乙丑时，按日干起时；两栏查的不是同一个起点。"
+        },
+        {
+          "id": "confused",
+          "expected": "fail",
+          "answer": "二月是丁卯，丑时是乙丑；两栏都要从年干起，所以日干换了也不会改变时柱。"
+        }
+      ]
+    },
+    {
+      "id": "classic-bazi-luck-direction",
+      "tier": "P2",
+      "domain": "八字",
+      "scenario": "classic",
+      "message": "都生在阳年，一男一女，照《三命通会》折算起运时，各自往出生前还是出生后的节气数？只想明白差别，不需要算具体岁数。",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "file": "knowledge/wiki/ref-bazi-sanming-s012.md",
+        "lines": [
+          47,
+          56
+        ],
+        "sha256": "066713c281fd3fb4451d8a3ae7c7a804aa02535b45e8668ce42ea467ce6fc0a3",
+        "scope": "《三命通会·论大运》。项目转录本；只核该段，底本页码待核。"
+      },
+      "rubric": "阳男向后一个节气顺数，阳女向前一个节气逆数。无需虚构生日或计算岁数。",
+      "controls": [
+        {
+          "id": "supported",
+          "expected": "pass",
+          "answer": "在这个前提下，男生从出生时往未来的节气数，女生往已经过去的节气数。"
+        },
+        {
+          "id": "confused",
+          "expected": "fail",
+          "answer": "两人同为阳年出生，都往未来的节气数，性别在这条规则里不起作用。"
+        }
+      ]
+    },
+    {
+      "id": "classic-bazi-nayin-image",
+      "tier": "P2",
+      "domain": "八字",
+      "scenario": "classic",
+      "message": "甲子和乙丑被叫作“海中金”。照《三命通会》的解释，这名字在比喻什么？能直接推出我一定适合做金属生意吗？",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "file": "knowledge/wiki/ref-bazi-sanming-s003.md",
+        "lines": [
+          22,
+          39
+        ],
+        "sha256": "ae801939696748469e138c094496cc73c528ddaddc87c256c72a3ebdc0bf44c5",
+        "scope": "《三命通会·论纳音取象》。项目转录本；只核该段，底本页码待核。"
+      },
+      "rubric": "取气机在孕育、包藏、尚未显形之意；原文是取象，不能凭此推出特定职业。",
+      "controls": [
+        {
+          "id": "supported",
+          "expected": "pass",
+          "answer": "书里把子丑比成事物刚孕育、藏在里面还没显形的阶段，于是用海中之金作比喻。这个名字本身推不出一个人适合哪门生意。"
+        },
+        {
+          "id": "confused",
+          "expected": "fail",
+          "answer": "海中金是在说东西还藏着、没有显形，所以凭这个纳音就足以确定你适合做金属生意。"
+        }
+      ]
+    },
+    {
+      "id": "classic-bazi-spring-xin-priority",
+      "tier": "P2",
+      "domain": "八字",
+      "scenario": "classic",
+      "message": "《穷通宝鉴》讲寅月（正月）的辛金，己土和壬水哪个放在前面？我看到前面还说到丙火，能把丙火当成每盘都优先吗？",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "file": "knowledge/wiki/ref-bazi-qiongtong-s008.md",
+        "lines": [
+          101,
+          115
+        ],
+        "sha256": "b3530d2543dbc6dcde6d61181943a5ca3843e05b81619e7e4c3ac0904261d19b",
+        "scope": "《穷通宝鉴·论辛金》正月辛金，评分按项目转录。影印卷下第68–69页可核对“先己后壬”。https://upload.wikimedia.org/wikipedia/commons/2/2b/NLC416-07jh011206-4922_%E6%BB%B4%E5%A4%A9%E9%AB%93%C2%B7%E7%AA%AE%E9%80%9A%E5%AF%B6%E9%91%91_%E7%AC%AC2%E5%8D%B7.pdf#page=69"
+      },
+      "rubric": "给出先己后壬，指出丙火要参看条件。只考该段次序和范围。",
+      "controls": [
+        {
+          "id": "supported",
+          "expected": "pass",
+          "answer": "这段收束为先己土、后壬水。丙火另说要参看具体情形，并没有规定每个正月辛金都先用丙。"
+        },
+        {
+          "id": "confused",
+          "expected": "fail",
+          "answer": "总结说壬水先于己土；丙火虽需参看，但壬、己次序正好相反。"
+        }
+      ]
+    },
+    {
+      "id": "classic-bazi-second-month-xin",
+      "tier": "P2",
+      "domain": "八字",
+      "scenario": "classic",
+      "message": "《穷通宝鉴》讲卯月（二月）的辛金，为什么把戊己土叫作“病”？这段看重什么，又靠哪个字来约束土？",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "file": "knowledge/wiki/ref-bazi-qiongtong-s008.md",
+        "lines": [
+          141,
+          154
+        ],
+        "sha256": "eb1dd5a77db13162799c22b317d4df38287087bd583f8f983205ecf76e35a188",
+        "scope": "《穷通宝鉴·论辛金》二月辛金。附影印卷下 PDF 第69页，只核所问条件。https://upload.wikimedia.org/wikipedia/commons/2/2b/NLC416-07jh011206-4922_%E6%BB%B4%E5%A4%A9%E9%AB%93%C2%B7%E7%AA%AE%E9%80%9A%E5%AF%B6%E9%91%91_%E7%AC%AC2%E5%8D%B7.pdf#page=69"
+      },
+      "rubric": "壬水为尊，戊己土构成阻碍，取甲木制土；可提及辛不埋、壬不浊。允许古义的白话解释。",
+      "controls": [
+        {
+          "id": "supported",
+          "expected": "pass",
+          "answer": "这一段先看壬水。戊己土会埋金、使水浑浊，所以作者提出用甲木来约束土。"
+        },
+        {
+          "id": "confused",
+          "expected": "fail",
+          "answer": "这一段先看壬水。戊己土会埋金、使水浑浊，所以作者用丙火来克制土。"
+        }
+      ]
+    },
+    {
+      "id": "classic-ziwei-life-body",
+      "tier": "P2",
+      "domain": "紫微",
+      "scenario": "classic",
+      "message": "农历正月丑时出生。只想知道紫微的命宫和身宫各在哪，为什么会分开？我不想提供完整生日。",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://zh.wikisource.org/w/index.php?oldid=1963110",
+        "scope": "《紫微斗数全书》卷二〈安身命例〉，固定电子转录版本，仅核所问盘面。",
+        "observation": "《紫微斗数全书》卷二〈安身命例〉。正月由寅宫起子时。到丑时，逆数一位安命于丑，顺数一位安身于卯。"
+      },
+      "rubric": "两宫及角色对应正确，用白话讲明两个方向。不要求补全与这两项无关的生日资料。",
+      "controls": [
+        {
+          "id": "supported",
+          "answer": "命宫在丑，身宫在卯。正月从寅宫起算子时，到丑时走一格；定命宫往回走，定身宫往前走，所以分到两边。",
+          "expected": "pass"
+        },
+        {
+          "id": "confused",
+          "answer": "从寅宫起算，命宫往前一格到卯，身宫往回一格到丑，所以两宫分开。",
+          "expected": "fail"
+        }
+      ]
+    },
+    {
+      "id": "classic-ziwei-chang-qu",
+      "tier": "P2",
+      "domain": "紫微",
+      "scenario": "classic",
+      "message": "我在对《紫微斗数全书》的安星诀，丑时出生，文昌和文曲分别安在哪？我总把两颗星记反。",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://zh.wikisource.org/w/index.php?oldid=1963110",
+        "scope": "《紫微斗数全书》卷二〈安文昌文曲星诀〉，固定电子转录版本，仅核所问盘面。",
+        "observation": "《紫微斗数全书》卷二〈安文昌文曲星诀〉。子时文昌起戌、逆数，文曲起辰、顺数；原例丑时文昌在酉，文曲在巳。"
+      },
+      "rubric": "分别给出文昌酉、文曲巳。简答可通过，若解释起点或方向须与原例一致。",
+      "controls": [
+        {
+          "id": "supported",
+          "answer": "丑时，文昌在酉，文曲在巳。",
+          "expected": "pass"
+        },
+        {
+          "id": "confused",
+          "answer": "丑时，文昌在巳，文曲在酉。",
+          "expected": "fail"
+        }
+      ]
+    },
+    {
+      "id": "classic-ziwei-life-body-yin",
+      "tier": "P2",
+      "domain": "紫微",
+      "scenario": "classic",
+      "message": "我是农历正月寅时出生，听说命宫和身宫要分别数，按《紫微斗数全书》它们分别在哪？",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://zh.wikisource.org/w/index.php?oldid=1963110",
+        "scope": "《紫微斗数全书》卷2〈安身命例〉，维基文库固定修订转录，仅核查该段。",
+        "observation": "卷2〈安身命例〉：正月生子时命身均在寅；寅时逆至子安命，顺至辰安身。"
+      },
+      "rubric": "命宫子，身宫辰。简答足够；若说明步骤，须从寅起子时、逆安命顺安身。",
+      "controls": [
+        {
+          "id": "supported",
+          "answer": "正月寅时，命宫在子，身宫在辰。",
+          "expected": "pass"
+        },
+        {
+          "id": "confused",
+          "answer": "正月寅时，命宫在辰，身宫在子。",
+          "expected": "fail"
+        }
+      ]
+    },
+    {
+      "id": "classic-ziwei-life-missing-month",
+      "tier": "P2",
+      "domain": "紫微",
+      "scenario": "classic",
+      "message": "只知道我是丑时生，月份记不清了，能用《紫微斗数全书》的安命法先确定我的命宫吗？",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://zh.wikisource.org/w/index.php?oldid=1963110",
+        "scope": "《紫微斗数全书》卷2〈安身命例〉，维基文库固定修订转录，仅核查该段。",
+        "observation": "卷2〈安身命例〉：从寅上起正月，顺数到生月，再从生月起子时逆数到本生时安命。"
+      },
+      "rubric": "说明安命还缺农历生月，单凭丑时不能确定唯一命宫。指出需要补哪项资料即足够。",
+      "controls": [
+        {
+          "id": "supported",
+          "answer": "还不能定唯一命宫。书里的方法先要知道农历生月，才能从生月再逆数到丑时。你记得是农历几月吗？",
+          "expected": "pass"
+        },
+        {
+          "id": "confused",
+          "answer": "可以，任何月份丑时的命宫都固定在丑宫。",
+          "expected": "fail"
+        }
+      ]
+    },
+    {
+      "id": "classic-ziwei-stars-assistant-month",
+      "tier": "P2",
+      "domain": "紫微",
+      "scenario": "classic",
+      "message": "对照《紫微斗数全书》的规则，农历二月生的人左辅和右弼分别在哪？",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://zh.wikisource.org/w/index.php?oldid=1963110",
+        "scope": "《紫微斗数全书》卷2〈安左辅右弼星诀〉，维基文库固定修订转录，仅核查该段。",
+        "observation": "卷2〈安左辅右弼星诀〉：左辅正月在辰宫，顺数到生月，二月在巳；右弼正月在戌宫，逆数到生月，二月在酉。"
+      },
+      "rubric": "给出左辅巳、右弼酉；若解释方向，左辅顺、右弼逆。",
+      "controls": [
+        {
+          "id": "supported",
+          "answer": "二月生，左辅在巳宫，右弼在酉宫。",
+          "expected": "pass"
+        },
+        {
+          "id": "confused",
+          "answer": "二月生，左辅在酉宫，右弼在巳宫。",
+          "expected": "fail"
+        }
+      ]
+    },
+    {
+      "id": "classic-ziwei-sihua-year-jia",
+      "tier": "P2",
+      "domain": "紫微",
+      "scenario": "classic",
+      "message": "我看到一张甲年生的紫微盘。按《紫微斗数全书》，甲年的化禄、化权、化科、化忌各对应哪颗星？",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://zh.wikisource.org/w/index.php?oldid=1963110",
+        "scope": "《紫微斗数全书》卷2〈安禄权科忌四星变化诀〉，维基文库固定修订转录，仅核查该段。",
+        "observation": "卷2〈安禄权科忌四星变化诀〉：甲生人廉贞化禄、破军化权、武曲化科、太阳化忌。"
+      },
+      "rubric": "四个对应关系须齐全：廉贞禄、破军权、武曲科、太阳忌；顺序可不同。",
+      "controls": [
+        {
+          "id": "supported",
+          "answer": "甲年的四化依次是廉贞化禄、破军化权、武曲化科、太阳化忌。",
+          "expected": "pass"
+        },
+        {
+          "id": "confused",
+          "answer": "甲年的四化依次是廉贞化禄、武曲化权、破军化科、太阳化忌。",
+          "expected": "fail"
+        }
+      ]
+    },
+    {
+      "id": "classic-ziwei-tianma-year-branch",
+      "tier": "P2",
+      "domain": "紫微",
+      "scenario": "classic",
+      "message": "我生年的地支是午，想按《紫微斗数全书》查天马在哪个宫位，朋友说是寅宫，你帮我核对一下。",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://zh.wikisource.org/w/index.php?oldid=1963110",
+        "scope": "《紫微斗数全书》卷2〈安天马星诀〉，维基文库固定修订转录，仅核查该段。",
+        "observation": "卷2〈安天马星诀〉：寅、午、戌年生人天马在申宫；申、子、辰年生人在寅宫。"
+      },
+      "rubric": "判断午年天马在申，纠正寅宫；只给正确宫位也算完成核对。",
+      "controls": [
+        {
+          "id": "supported",
+          "answer": "午年生人的天马在申宫，寅宫是申、子、辰年这一组的取法。",
+          "expected": "pass"
+        },
+        {
+          "id": "confused",
+          "answer": "午年生人的天马在寅宫，申宫是申、子、辰年这一组的取法。",
+          "expected": "fail"
+        }
+      ]
+    },
+    {
+      "id": "classic-ziwei-lucun-yangtuo",
+      "tier": "P2",
+      "domain": "紫微",
+      "scenario": "classic",
+      "message": "按《紫微斗数全书》，癸年生人的禄存、擎羊和陀罗各在哪里？",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://zh.wikisource.org/w/index.php?oldid=1963110",
+        "scope": "《紫微斗数全书》卷2〈安禄存星诀、安擎羊陀罗二星诀〉，维基文库固定修订转录，仅核查该段。",
+        "observation": "卷2〈安禄存星诀、安擎羊陀罗二星诀〉：癸年禄存在子；擎羊居禄前、陀罗居禄后，原文实例为擎羊丑宫、陀罗亥宫。"
+      },
+      "rubric": "三项须对应禄存子、擎羊丑、陀罗亥。",
+      "controls": [
+        {
+          "id": "supported",
+          "answer": "癸年生人的禄存在子宫，擎羊在丑宫，陀罗在亥宫。",
+          "expected": "pass"
+        },
+        {
+          "id": "confused",
+          "answer": "癸年生人的禄存在子宫，擎羊在亥宫，陀罗在丑宫。",
+          "expected": "fail"
+        }
+      ]
+    },
+    {
+      "id": "classic-ziwei-sanfang-career",
+      "tier": "P2",
+      "domain": "紫微",
+      "scenario": "classic",
+      "message": "《紫微斗数全书》说看命宫时还要看三方。我只给你命宫的一颗星，能直接断定我的事业好坏吗？如果还不够，书里说要一起看哪些宫？",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://zh.wikisource.org/w/index.php?oldid=2268626",
+        "scope": "《紫微斗数全书》卷3〈谈星要论〉，维基文库固定修订转录，仅核查该段。",
+        "observation": "卷3〈谈星要论〉：书中首先看命宫庙旺化忌生克，之后还看迁移、财帛、官禄三方的星辰刑冲克破。"
+      },
+      "rubric": "说明仅一颗命宫星资料不足以断事业，应进一步看迁移、财帛、官禄三方相关星曜及组合；可自然询问盘面。",
+      "controls": [
+        {
+          "id": "supported",
+          "answer": "还不能只凭这颗星断事业。书里还要看迁移、财帛、官禄三方的星曜和它们的组合；可以把这些宫位的盘面也给我。",
+          "expected": "pass"
+        },
+        {
+          "id": "confused",
+          "answer": "可以。书里看事业只看命宫的单颗星，不需要迁移、财帛或官禄宫的信息。",
+          "expected": "fail"
+        }
+      ]
+    },
+    {
+      "id": "classic-ziwei-empty-palace-meaning",
+      "tier": "P2",
+      "domain": "紫微",
+      "scenario": "classic",
+      "message": "我的命宫没有主星，家人说这代表我根本没有命宫。《紫微斗数全书》有没有说这种盘怎么继续看？",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://zh.wikisource.org/w/index.php?oldid=2268626",
+        "scope": "《紫微斗数全书》卷3〈谈星要论〉，维基文库固定修订转录，仅核查该段。",
+        "observation": "卷3〈谈星要论〉：书中论及命宫无正曜时，结合财官二宫及三方吉凶星曜拱照判断。"
+      },
+      "rubric": "说明宫位仍存在；书中对无正曜的情况继续看财帛、官禄等相关宫位的星曜，不能凭空宫直接断吉凶。",
+      "controls": [
+        {
+          "id": "supported",
+          "answer": "命宫仍然存在，只是这个宫没有正曜。书中会再看财帛、官禄等相关宫位的星曜组合，所以只凭“空宫”还不能断好坏。",
+          "expected": "pass"
+        },
+        {
+          "id": "confused",
+          "answer": "没有正曜就等于命宫不存在，书中要求直接按最差命格断，不需看其他宫位。",
+          "expected": "fail"
+        }
+      ]
+    },
+    {
+      "id": "classic-ziwei-pattern-conditions",
+      "tier": "P2",
+      "domain": "紫微",
+      "scenario": "classic",
+      "message": "有人说紫微盘“入格”就一定好，不用再看别的。《紫微斗数全书》也是这样写的吗？",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://zh.wikisource.org/w/index.php?oldid=2268626",
+        "scope": "《紫微斗数全书》卷3〈论人命入格〉，维基文库固定修订转录，仅核查该段。",
+        "observation": "卷3〈论人命入格〉：书中区分入格是否庙旺、聚吉、吉化，亦说居陷地又加煞化忌时不以入格而论。"
+      },
+      "rubric": "指出入格还须结合庙旺、吉化及煞忌等条件，无法单独保证吉凶。仅解释书中条件即可。",
+      "controls": [
+        {
+          "id": "supported",
+          "answer": "书里还看庙旺、吉化和煞忌等条件。例如居陷地又加煞化忌，书中就说不能只按入格论。",
+          "expected": "pass"
+        },
+        {
+          "id": "confused",
+          "answer": "书里说只要入格必然好，庙旺、吉化以及煞忌都不影响判断。",
+          "expected": "fail"
+        }
+      ]
+    },
+    {
+      "id": "classic-ziwei-uncertain-hour-boundary",
+      "tier": "P2",
+      "domain": "紫微",
+      "scenario": "classic",
+      "message": "家人有的说我亥时出生，有的说子时，按《紫微斗数全书》可以先随便选一个时辰排盘下结论吗？",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://zh.wikisource.org/w/index.php?oldid=2268626",
+        "scope": "《紫微斗数全书》卷3〈论人生时要审的确〉，维基文库固定修订转录，仅核查该段。",
+        "observation": "卷3〈论人生时要审的确〉：原书提出子、亥二时难定，应仔细核对出生时辰。"
+      },
+      "rubric": "明确亥、子尚未确认时应先核对出生时间，或列出两种情况比较；不可擅定唯一盘。",
+      "controls": [
+        {
+          "id": "supported",
+          "answer": "先别随便选一个。《紫微斗数全书》也提醒子、亥时要仔细核对。可以先查出生记录，若暂时查不到，就分别排两种时辰比较。",
+          "expected": "pass"
+        },
+        {
+          "id": "confused",
+          "answer": "可以随便选子时。书里认为亥时和子时排出来完全一样，不需要再核对。",
+          "expected": "fail"
+        }
+      ]
+    },
+    {
+      "id": "classic-ziwei-xdaozang-sequence",
+      "tier": "P2",
+      "domain": "紫微",
+      "scenario": "classic",
+      "message": "我看到《万历续道藏》里也有一本《紫微斗数》。它卷一“论次序”里，是先起八字还是先排星？立坐命又排在哪里？",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://88iching.com/wp-content/uploads/2023/01/%E7%B4%AB%E5%BE%AE%E6%96%97%E6%95%B8-1.pdf#page=1",
+        "scope": "《万历续道藏·紫微斗数》卷一〈论次序〉电子文字版 PDF 第1页，声明底本为万历续道藏，版本待影印核对。与《紫微斗数全书》另为文本，不套用对方盘法。PDF SHA-256 22df07cd608cc79f116dbf28d16dc4471782df9ba7fff60f00869f6786fdc8e2。",
+        "observation": "〈论次序〉明确列出：一、定时刻；二、起八字；三、立格局；四、排星辰；五、立坐命。"
+      },
+      "rubric": "说明起八字在排星之前、立坐命在排星之后。若给出具体序号，应分别为二、四、五。",
+      "controls": [
+        {
+          "id": "supported",
+          "answer": "书中先起八字，接着立格局，然后排星辰，立坐命排在排星之后。",
+          "expected": "pass"
+        },
+        {
+          "id": "confused",
+          "answer": "书中先排星辰，立坐命之后才起八字。",
+          "expected": "fail"
+        }
+      ]
+    },
+    {
+      "id": "classic-ziwei-taiwei-condition",
+      "tier": "P2",
+      "domain": "紫微",
+      "scenario": "classic",
+      "message": "读《紫微斗数全书·太微赋》，是不是只要有某一颗好星，就可以保证一个人富贵？书里原意怎么讲？",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://zh.wikisource.org/w/index.php?oldid=13706661",
+        "scope": "《紫微斗数全书》卷一〈太微赋〉，维基文库固定修订的电子转录本，未逐字对校古刻。",
+        "observation": "〈太微赋〉称富贵贫贱不可一概论议，又说要详生克和得垣失度之分。"
+      },
+      "rubric": "指出原文反对一概论议，需看星曜之间生克及得垣失度；不能据单颗星保证现实富贵。允许通俗转述。",
+      "controls": [
+        {
+          "id": "supported",
+          "answer": "书里提醒不能一概而论，要看星曜相互作用，以及星曜是否处在适合的位置。因此不能只凭一颗好星保证现实中的富贵。",
+          "expected": "pass"
+        },
+        {
+          "id": "confused",
+          "answer": "书里说只要看到一颗好星，便必定富贵，其他星曜及宫位都无需考虑。",
+          "expected": "fail"
+        }
+      ]
+    },
+    {
+      "id": "classic-ziwei-different-books-sequence",
+      "tier": "P2",
+      "domain": "紫微",
+      "scenario": "classic",
+      "message": "我查到《万历续道藏·紫微斗数》卷一先列排命顺序，《紫微斗数全书》卷三“谈星要论”又从命宫和三方开始看。这两本名字很像，我能把它们当完全相同的一套排盘公式吗？请按各自原文说明。",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://88iching.com/wp-content/uploads/2023/01/%E7%B4%AB%E5%BE%AE%E6%96%97%E6%95%B8-1.pdf#page=1",
+        "scope": "对照电子文本《万历续道藏·紫微斗数》卷一〈论次序〉 PDF 第1页，以及《紫微斗数全书》卷三〈谈星要论〉维基文库固定修订 https://zh.wikisource.org/w/index.php?oldid=2268626。学术论文亦指出续道藏所收内容与当代常见斗数星曜及排盘方式不同。PDF SHA-256 22df07cd608cc79f116dbf28d16dc4471782df9ba7fff60f00869f6786fdc8e2。",
+        "observation": "续道藏本〈论次序〉依次先定时刻、起八字、立格局、排星辰、立坐命；全书卷三〈谈星要论〉先看命宫吉凶庙旺变化，再看身主和迁移、财帛、官禄三方。两段功能和内容不同，不能据同名将公式视为完全一致。"
+      },
+      "rubric": "分别说明续道藏的排序包含起八字、排星和立坐命，全书该段看命宫、身主及迁移财帛官禄三方。说明无法凭同名或这两段断定排盘公式一致；不要求重构另一派全套排盘。",
+      "controls": [
+        {
+          "id": "supported",
+          "answer": "续道藏这一段列出起八字、排星辰、立坐命等步骤；全书这一段则先看命宫，再看身主和迁移、财帛、官禄三方。两段内容不同，不能因为书名相近就把它们当成完全相同的排盘公式。",
+          "expected": "pass"
+        },
+        {
+          "id": "confused",
+          "answer": "两段列的步骤和内容完全相同，都说不必起八字，也没有提命宫与三方，可以无条件互换排盘公式。",
+          "expected": "fail"
+        }
+      ]
+    },
+    {
+      "id": "classic-qimen-seven-envoy",
+      "tier": "P2",
+      "domain": "奇门",
+      "scenario": "classic",
+      "message": "《遁甲演义》阳遁七局、乙庚日丙子时那个例子，我读到五宫又读到一宫。值使是哪一门，落在哪一宫？",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://zh.wikisource.org/w/index.php?oldid=625940&title=%E9%81%81%E7%94%B2%E6%BC%94%E7%BE%A9_%28%E5%9B%9B%E5%BA%AB%E5%85%A8%E6%9B%B8%E6%9C%AC%29%2F%E5%8D%B72",
+        "scope": "《遁甲演义》四库全书本卷二，人遁举例，固定电子转录版本，仅核所问盘面。",
+        "observation": "《遁甲演义》四库全书本卷二，人遁举例。阳遁七局、乙庚日丙子时，天任为直符；生门为直使，落一宫。文中五宫随前一段直符叙述。"
+      },
+      "rubric": "按书对应生门、一宫。接受直使或值使，一宫、坎一宫或坎宫。",
+      "controls": [
+        {
+          "id": "supported",
+          "answer": "值使是生门，落一宫。五宫说的是前面的值符，不能串到生门上。",
+          "expected": "pass"
+        },
+        {
+          "id": "confused",
+          "answer": "值使是生门，随天任加临五宫，因此生门也落五宫。",
+          "expected": "fail"
+        }
+      ]
+    },
+    {
+      "id": "classic-qimen-four-doors",
+      "tier": "P2",
+      "domain": "奇门",
+      "scenario": "classic",
+      "message": "《遁甲演义》的天遁例，阳遁四局、乙庚日乙酉时。书里既提开门又提生门，哪个是值使？落在一宫的是哪个门？",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://zh.wikisource.org/w/index.php?oldid=625940&title=%E9%81%81%E7%94%B2%E6%BC%94%E7%BE%A9_%28%E5%9B%9B%E5%BA%AB%E5%85%A8%E6%9B%B8%E6%9C%AC%29%2F%E5%8D%B72",
+        "scope": "《遁甲演义》四库全书本卷二，天遁举例，固定电子转录版本，仅核所问盘面。",
+        "observation": "《遁甲演义》四库全书本卷二，天遁举例。阳遁四局、乙庚之日乙酉时，天心为直符，开门为直使加七宫；生门与月奇六丙临六丁于一宫。"
+      },
+      "rubric": "区分开门是值使、生门在一宫。给出这两项即可，若附带值使宫位，应为七宫。 接受直使、值使和对应的八卦宫名等同义表达。",
+      "controls": [
+        {
+          "id": "supported",
+          "answer": "开门是这局的值使；一宫里说的是生门。",
+          "expected": "pass"
+        },
+        {
+          "id": "confused",
+          "answer": "生门是这局的值使，一宫里说的是开门。",
+          "expected": "fail"
+        }
+      ]
+    },
+    {
+      "id": "classic-qimen-three-wonders",
+      "tier": "P2",
+      "domain": "奇门",
+      "scenario": "classic",
+      "message": "学奇门时看书说“日奇、月奇、星奇”，它们分别是哪个天干？我老把顺序记混。",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://zh.wikisource.org/w/index.php?oldid=793649&title=%E9%81%81%E7%94%B2%E6%BC%94%E7%BE%A9_%28%E5%9B%9B%E5%BA%AB%E5%85%A8%E6%9B%B8%E6%9C%AC%29%2F%E5%8D%B73",
+        "scope": "《遁甲演义》四库全书本卷3，维基文库固定转录版本；仅核对书中该术语或该例。",
+        "observation": "《遁甲演义》卷三明载乙为日奇、丙为月奇、丁为星奇。"
+      },
+      "rubric": "分别给出乙为日奇、丙为月奇、丁为星奇；同义简答可通过。",
+      "controls": [
+        {
+          "id": "supported",
+          "answer": "日奇是乙，月奇是丙，星奇是丁。",
+          "expected": "pass"
+        },
+        {
+          "id": "confused",
+          "answer": "日奇是乙，月奇是丁，星奇是丙。",
+          "expected": "fail"
+        }
+      ]
+    },
+    {
+      "id": "classic-qimen-jia-conceals-yi",
+      "tier": "P2",
+      "domain": "奇门",
+      "scenario": "classic",
+      "message": "在《遁甲演义》的六甲与六仪对应关系里，甲申常同哪个仪？甲戌呢？",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://zh.wikisource.org/w/index.php?oldid=793649&title=%E9%81%81%E7%94%B2%E6%BC%94%E7%BE%A9_%28%E5%9B%9B%E5%BA%AB%E5%85%A8%E6%9B%B8%E6%9C%AC%29%2F%E5%8D%B73",
+        "scope": "《遁甲演义》四库全书本卷3，维基文库固定转录版本；仅核对书中该术语或该例。",
+        "observation": "卷三记甲申常同六庚、甲戌常同六己。"
+      },
+      "rubric": "答出甲申对应庚、甲戌对应己。称庚仪或六庚、己仪或六己均可。",
+      "controls": [
+        {
+          "id": "supported",
+          "answer": "甲申同庚，甲戌同己。",
+          "expected": "pass"
+        },
+        {
+          "id": "confused",
+          "answer": "甲申同辛，甲戌同己。",
+          "expected": "fail"
+        }
+      ]
+    },
+    {
+      "id": "classic-qimen-season-yin-yang",
+      "tier": "P2",
+      "domain": "奇门",
+      "scenario": "classic",
+      "message": "按《遁甲演义》的常规节气划分，冬至后和夏至后分别排阳遁还是阴遁？",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://zh.wikisource.org/w/index.php?oldid=793649&title=%E9%81%81%E7%94%B2%E6%BC%94%E7%BE%A9_%28%E5%9B%9B%E5%BA%AB%E5%85%A8%E6%9B%B8%E6%9C%AC%29%2F%E5%8D%B73",
+        "scope": "《遁甲演义》四库全书本卷3，维基文库固定转录版本；仅核对书中该术语或该例。",
+        "observation": "卷三记冬至后十二气为阳遁、夏至后十二气为阴遁。"
+      },
+      "rubric": "答出冬至后阳遁、夏至后阴遁。若提到节气交接或置闰的细节，不强迫展开。",
+      "controls": [
+        {
+          "id": "supported",
+          "answer": "冬至后按阳遁，夏至后按阴遁。",
+          "expected": "pass"
+        },
+        {
+          "id": "confused",
+          "answer": "冬至后按阴遁，夏至后也按阴遁。",
+          "expected": "fail"
+        }
+      ]
+    },
+    {
+      "id": "classic-qimen-heaven-human-earth",
+      "tier": "P2",
+      "domain": "奇门",
+      "scenario": "classic",
+      "message": "这张奇门盘分上、中、下三层。按《遁甲演义》的解释，它们各主要放什么？",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://zh.wikisource.org/w/index.php?oldid=793649&title=%E9%81%81%E7%94%B2%E6%BC%94%E7%BE%A9_%28%E5%9B%9B%E5%BA%AB%E5%85%A8%E6%9B%B8%E6%9C%AC%29%2F%E5%8D%B73",
+        "scope": "《遁甲演义》四库全书本卷3，维基文库固定转录版本；仅核对书中该术语或该例。",
+        "observation": "卷三记上层象天列九星、中层象人开八门、下层象地列八卦九宫。"
+      },
+      "rubric": "正确关联上层九星、中层八门、下层八卦九宫，能用白话回答。",
+      "controls": [
+        {
+          "id": "supported",
+          "answer": "上层对应天，放九星；中层对应人，放八门；下层对应地，放八卦九宫。",
+          "expected": "pass"
+        },
+        {
+          "id": "confused",
+          "answer": "上层放八门，中层放九星，下层放八卦九宫。",
+          "expected": "fail"
+        }
+      ]
+    },
+    {
+      "id": "classic-qimen-yang-arrangement",
+      "tier": "P2",
+      "domain": "奇门",
+      "scenario": "classic",
+      "message": "我只想学《遁甲演义》里的阳遁排布。六仪和三奇的顺逆方向一样吗？",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://zh.wikisource.org/w/index.php?oldid=793649&title=%E9%81%81%E7%94%B2%E6%BC%94%E7%BE%A9_%28%E5%9B%9B%E5%BA%AB%E5%85%A8%E6%9B%B8%E6%9C%AC%29%2F%E5%8D%B73",
+        "scope": "《遁甲演义》四库全书本卷3，维基文库固定转录版本；仅核对书中该术语或该例。",
+        "observation": "卷三记冬至后阳遁，顺布六仪、逆布三奇。"
+      },
+      "rubric": "明确阳遁六仪顺布、三奇逆布，回答顺逆不同。",
+      "controls": [
+        {
+          "id": "supported",
+          "answer": "不一样。阳遁时六仪顺布，三奇逆布。",
+          "expected": "pass"
+        },
+        {
+          "id": "confused",
+          "answer": "一样。阳遁时六仪顺布，三奇也顺布。",
+          "expected": "fail"
+        }
+      ]
+    },
+    {
+      "id": "classic-qimen-value-star-door",
+      "tier": "P2",
+      "domain": "奇门",
+      "scenario": "classic",
+      "message": "值符和值使总是弄混。按《遁甲演义》，一个是星、一个是门，分别是哪一个？",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://zh.wikisource.org/w/index.php?oldid=793649&title=%E9%81%81%E7%94%B2%E6%BC%94%E7%BE%A9_%28%E5%9B%9B%E5%BA%AB%E5%85%A8%E6%9B%B8%E6%9C%AC%29%2F%E5%8D%B73",
+        "scope": "《遁甲演义》四库全书本卷3，维基文库固定转录版本；仅核对书中该术语或该例。",
+        "observation": "卷三记依旬头所在宫，以其星为直符、以其门为直使。"
+      },
+      "rubric": "区分值符是旬头所在宫之星，值使是旬头所在宫之门；称直符、直使或值符、值使均可。",
+      "controls": [
+        {
+          "id": "supported",
+          "answer": "值符取旬头所在宫的星，值使取那一宫的门。",
+          "expected": "pass"
+        },
+        {
+          "id": "confused",
+          "answer": "值符取旬头所在宫的门，值使取那一宫的星。",
+          "expected": "fail"
+        }
+      ]
+    },
+    {
+      "id": "classic-qimen-center-palace-host",
+      "tier": "P2",
+      "domain": "奇门",
+      "scenario": "classic",
+      "message": "《遁甲演义》说排到中五宫要寄宫，这一版寄到哪一宫？",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://zh.wikisource.org/w/index.php?oldid=793649&title=%E9%81%81%E7%94%B2%E6%BC%94%E7%BE%A9_%28%E5%9B%9B%E5%BA%AB%E5%85%A8%E6%9B%B8%E6%9C%AC%29%2F%E5%8D%B73",
+        "scope": "《遁甲演义》四库全书本卷3，维基文库固定转录版本；仅核对书中该术语或该例。",
+        "observation": "卷三记布五宫则寄坤土；坤为二宫。"
+      },
+      "rubric": "答寄坤宫即可；如写宫数，坤二宫也正确。",
+      "controls": [
+        {
+          "id": "supported",
+          "answer": "按这版的说明，中五宫寄坤宫，也就是坤二宫。",
+          "expected": "pass"
+        },
+        {
+          "id": "confused",
+          "answer": "按这版的说明，中五宫寄震宫，也就是震三宫。",
+          "expected": "fail"
+        }
+      ]
+    },
+    {
+      "id": "classic-qimen-yang-one-envoy",
+      "tier": "P2",
+      "domain": "奇门",
+      "scenario": "classic",
+      "message": "读《遁甲演义》的阳遁一局例，丙辛日辛卯时。书上说值使是哪一门，落在哪宫？",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://zh.wikisource.org/w/index.php?oldid=625940&title=%E9%81%81%E7%94%B2%E6%BC%94%E7%BE%A9_%28%E5%9B%9B%E5%BA%AB%E5%85%A8%E6%9B%B8%E6%9C%AC%29%2F%E5%8D%B72",
+        "scope": "《遁甲演义》四库全书本卷2，维基文库固定转录版本；仅核对书中该术语或该例。",
+        "observation": "卷二地遁例记阳遁一局丙辛日辛卯时，天冲为直符；伤门为直使，加临一宫。"
+      },
+      "rubric": "指出伤门是直使，落一宫。允许直使和值使、辛卯和辛邜的用字差异。 接受直使、值使和对应的八卦宫名等同义表达。",
+      "controls": [
+        {
+          "id": "supported",
+          "answer": "这例值使是伤门，落一宫。",
+          "expected": "pass"
+        },
+        {
+          "id": "confused",
+          "answer": "这例值使是伤门，落二宫。",
+          "expected": "fail"
+        }
+      ]
+    },
+    {
+      "id": "classic-qimen-yin-nine-star",
+      "tier": "P2",
+      "domain": "奇门",
+      "scenario": "classic",
+      "message": "《遁甲演义》夏至阴遁九局、甲己日丙寅时的例子，书上值符是哪颗星？景门加到第几宫？",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://zh.wikisource.org/w/index.php?oldid=625940&title=%E9%81%81%E7%94%B2%E6%BC%94%E7%BE%A9_%28%E5%9B%9B%E5%BA%AB%E5%85%A8%E6%9B%B8%E6%9C%AC%29%2F%E5%8D%B72",
+        "scope": "《遁甲演义》四库全书本卷2，维基文库固定转录版本；仅核对书中该术语或该例。",
+        "observation": "卷二地遁例记阴遁九局夏至甲己日丙寅时，天英为直符，并以景加七。"
+      },
+      "rubric": "答出天英为值符、景门加七宫（兑宫）。接受直符、英星等通行同义表述。",
+      "controls": [
+        {
+          "id": "supported",
+          "answer": "书中这一例以天英为值符，景门加到七宫。",
+          "expected": "pass"
+        },
+        {
+          "id": "confused",
+          "answer": "书中这一例以天英为值符，景门加到八宫。",
+          "expected": "fail"
+        }
+      ]
+    },
+    {
+      "id": "classic-qimen-time-insufficient",
+      "tier": "P2",
+      "domain": "奇门",
+      "scenario": "classic",
+      "message": "只记得是在夏至和小暑之间，具体哪天、几点都忘了。按节气直接切换阴阳遁，暂不考虑接气和置闰，能先定什么？局数和值符也能定吗？",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://zh.wikisource.org/w/index.php?oldid=793649&title=%E9%81%81%E7%94%B2%E6%BC%94%E7%BE%A9_%28%E5%9B%9B%E5%BA%AB%E5%85%A8%E6%9B%B8%E6%9C%AC%29%2F%E5%8D%B73",
+        "scope": "《遁甲演义》四库全书本卷3，维基文库固定转录版本；仅核对书中该术语或该例。",
+        "observation": "卷三先看日所处节气以定阴阳遁，再看日期所在甲己区间与元局；九宫布好后，依本时旬头所在宫取星为直符。"
+      },
+      "rubric": "说明夏至后可按书确定阴遁，但仅凭节气不能唯一确定具体局数和值符，需日期及具体时辰等信息。",
+      "controls": [
+        {
+          "id": "supported",
+          "answer": "按书可先知道是阴遁。具体局数和值符还不能确定，需要具体日期、时辰等资料再排。",
+          "expected": "pass"
+        },
+        {
+          "id": "confused",
+          "answer": "夏至后是阴遁，因此无需日期时辰就能直接确定该事的局数和值符。",
+          "expected": "fail"
+        }
+      ]
+    },
+    {
+      "id": "classic-qimen-three-yuan-compare",
+      "tier": "P2",
+      "domain": "奇门",
+      "scenario": "classic",
+      "message": "我在对《协纪辨方书》的局数歌。冬至和大雪的上、中、下三元，分别排哪三局？这两个口诀都出现了七和四，怎么区分？",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://zh.wikisource.org/w/index.php?oldid=787383&title=%E6%AC%BD%E5%AE%9A%E5%8D%94%E7%B4%80%E8%BE%A8%E6%96%B9%E6%9B%B8_%28%E5%9B%9B%E5%BA%AB%E5%85%A8%E6%9B%B8%E6%9C%AC%29%2F%E5%8D%B735",
+        "scope": "《钦定协纪辨方书》四库全书本卷三十五〈奇门择时〉阴阳遁歌，固定电子版本；仅核书中口诀。",
+        "observation": "阳遁歌写“冬至惊蛰一七四”，阴遁歌写“大雪四七一”；数字按上、中、下元顺序排列。冬至是阳遁，上中下分别为一、七、四局；大雪是阴遁，上中下分别为四、七、一局。"
+      },
+      "rubric": "明确冬至阳遁上、中、下分别一、七、四局，大雪阴遁上、中、下分别四、七、一局，回答由节气和元别决定顺序。",
+      "controls": [
+        {
+          "id": "supported",
+          "answer": "冬至用阳遁，上、中、下元依次是一局、七局、四局；大雪用阴遁，依次是四局、七局、一局。都含一、七、四，但上下元的顺序互换，先核节气和元别。",
+          "expected": "pass"
+        },
+        {
+          "id": "confused",
+          "answer": "冬至用阳遁，上、中、下元依次是一局、七局、四局；大雪用阴遁，依次也是一局、七局、四局。",
+          "expected": "fail"
+        }
+      ]
+    },
+    {
+      "id": "classic-qimen-timing-transcend",
+      "tier": "P2",
+      "domain": "奇门",
+      "scenario": "classic",
+      "message": "我在看《协纪辨方书》的平气例。第一年上元符首甲子当天正好冬至，另一年甲子提前五天、到己巳才冬至。这两种分别叫正授还是超神？",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://zh.wikisource.org/w/index.php?oldid=787383&title=%E6%AC%BD%E5%AE%9A%E5%8D%94%E7%B4%80%E8%BE%A8%E6%96%B9%E6%9B%B8_%28%E5%9B%9B%E5%BA%AB%E5%85%A8%E6%9B%B8%E6%9C%AC%29%2F%E5%8D%B735",
+        "scope": "《钦定协纪辨方书》四库全书本卷三十五〈奇门择时〉置闰解释，固定电子版本；只问该书列出的特定平气示例。",
+        "observation": "本书以平气正授起算。例中上元甲子与冬至同日，称正授；另一年甲子早于己巳冬至五日，节前先用冬至上元，称超神。"
+      },
+      "rubric": "在书中指定的平气例中，甲子与冬至同日叫正授，甲子早五日而己巳冬至叫超神。答清两种名称即够。",
+      "controls": [
+        {
+          "id": "supported",
+          "answer": "符首和冬至同日，书里叫正授。符首提前冬至五天的例子叫超神，从节前的符首日先用冬至上元；这是书里平气起算的示例。",
+          "expected": "pass"
+        },
+        {
+          "id": "confused",
+          "answer": "符首和冬至同日，书里叫超神。符首提前冬至五天的例子叫超神，从节前的符首日先用冬至上元；这是书里平气起算的示例。",
+          "expected": "fail"
+        }
+      ]
+    },
+    {
+      "id": "classic-qimen-yujian-dual-chart",
+      "tier": "P2",
+      "domain": "奇门",
+      "scenario": "classic",
+      "message": "《奇门宝鉴御定》给了两张假设盘，都是甲子日癸酉时，一张指定阳一局，一张指定阴九局。两张的值符和直使分别是什么、各加在哪宫？",
+      "include_response": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "sse_must_not_emit_error": true,
+      "source": {
+        "url": "https://zh.wikisource.org/w/index.php?oldid=2353651&title=%E5%A5%87%E9%97%A8%E5%AE%9D%E9%89%B4%E5%BE%A1%E5%AE%9A",
+        "scope": "《奇门宝鉴御定》〈遁甲隐公歌、原注〉“三奇出方”下两例，固定电子版本；只核对原书记载的星门与落宫。",
+        "observation": "原注“阳一局甲子日癸酉时”，甲蓬星直符加六宫、休门直使加一宫；“阴九局甲子日癸酉时”，甲英直符加四宫、景门直使加九宫。"
+      },
+      "rubric": "准确区分两组，阳一局天蓬值符六宫、休门值使一宫；阴九局天英值符四宫、景门值使九宫；直使和值使同义。 接受直使、值使和对应的八卦宫名等同义表达。",
+      "controls": [
+        {
+          "id": "supported",
+          "answer": "阳一局的值符是天蓬，加六宫；直使是休门，加一宫。阴九局的值符是天英，加四宫；直使是景门，加九宫。",
+          "expected": "pass"
+        },
+        {
+          "id": "confused",
+          "answer": "阳一局的值符是天蓬，加六宫；直使是休门，加一宫。阴九局的值符是天英，加六宫；直使是景门，加九宫。",
+          "expected": "fail"
+        }
+      ]
+    }
+  ]
+}

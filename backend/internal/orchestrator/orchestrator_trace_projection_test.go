@@ -6,6 +6,7 @@ package orchestrator
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -52,10 +53,35 @@ func (s *recordingSink) Emit(_ context.Context, evt Event) error {
 
 type staticRouteAdvisor struct {
 	route policy.ApprovedRoute
+	err   error
 }
 
 func (a staticRouteAdvisor) Approve(_ context.Context, _ string, _ *state.SessionState) (policy.ApprovedRoute, error) {
-	return a.route, nil
+	return a.route, a.err
+}
+
+func TestUnavailableRouterEndsWithVisibleServiceError(t *testing.T) {
+	exec, err := appRuntime.NewExecutor(tools.NewRegistry(), specialists.NewRegistry(), nil, nil, nil, appRuntime.ExecutorConfig{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := state.NewPersistentStore("")
+	o := New(exec, nil, store, state.NewMemoryLocker(), tracing.NewRealTracer(nil))
+	o.SetSupervisor(staticRouteAdvisor{err: errors.New("HTTP 400: unsupported model")})
+	sink := &recordingSink{}
+	if o.Run(context.Background(), sink, "router-down", "请看八字") == nil {
+		t.Fatal("expected unavailable router error")
+	}
+	if len(sink.events) != 3 || sink.events[0].Type != "text" || sink.events[1].Type != "component" || sink.events[2].Type != "done" {
+		t.Fatalf("terminal events: %+v", sink.events)
+	}
+	if text := sink.events[0].Data.(map[string]any)["content"].(string); !strings.Contains(text, "模型服务") || strings.Contains(text, "生日") {
+		t.Fatal(text)
+	}
+	inspection := sink.events[1].Data.(map[string]any)["payload"].(tracing.RunInspection)
+	if inspection.Status != "error" || inspection.TurnType != "routing_error" || len(inspection.Diagnostics) == 0 || len(store.LoadOrCreate("router-down").RecentTurns) != 0 {
+		t.Fatalf("wrong failure state: %+v", inspection)
+	}
 }
 
 func TestEmitTracePanels_SendsRunInspectionComponent(t *testing.T) {

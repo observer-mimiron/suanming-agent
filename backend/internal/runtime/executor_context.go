@@ -125,7 +125,7 @@ func (e *Executor) buildSessionValues(view *specialists.SessionView, domain stri
 // updateRoutingSnapshot 将已批准的路由写回会话状态，供后续执行链复用。
 func updateRoutingSnapshot(st *state.SessionState, route policy.ApprovedRoute) {
 	// 同步 subject：TargetSubject 非空时更新，为空但有盘时默认"自己"
-	if route.Slots.TargetSubject != "" {
+	if route.Slots.TargetSubject != "" && route.Gate.Reason != "subject_ambiguous" {
 		st.Subject = route.Slots.TargetSubject
 	} else if st.Subject == "" && (st.HasBaziResult() || st.IsProfileComplete()) {
 		st.Subject = "自己"

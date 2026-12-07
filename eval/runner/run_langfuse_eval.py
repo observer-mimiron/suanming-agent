@@ -4,12 +4,16 @@ from __future__ import annotations
 
 import argparse
 import datetime
+import hashlib
 import json
 import pathlib
 import re
 import subprocess
 import sys
 import time
+import urllib.error
+import urllib.parse
+import urllib.request
 import uuid
 from typing import Any
 
@@ -43,12 +47,16 @@ class SmokeCaseFailure(RuntimeError):
         trace_id: str = "",
         response_text: str = "",
         quality_violations: list[str] | None = None,
+        setup_response_text: str = "",
+        visible_answer: str = "",
     ):
         super().__init__(message)
         self.session_id = session_id
         self.trace_id = trace_id
         self.response_text = response_text
         self.quality_violations = quality_violations or []
+        self.setup_response_text = setup_response_text
+        self.visible_answer = visible_answer
 
 
 class ResponseQualityFailure(RuntimeError):
@@ -96,7 +104,30 @@ def load_dataset(dataset_path: str) -> dict[str, Any]:
     cases = list(payload.get("cases") or [])
     if not cases:
         raise RuntimeError(f"dataset has no cases: {dataset_path}")
+    ids = set()
+    for case in cases:
+        ident = case.get("id")
+        if not isinstance(ident, str) or not ident.strip() or ident in ids:
+            raise ValueError(f"missing or duplicate case id: {ident!r}")
+        ids.add(ident)
     return payload
+
+
+TIERS = ("P0", "P1", "P2")
+
+
+def select_cases(payload: dict[str, Any], tier: str | None) -> list[dict[str, Any]]:
+    if not tier:
+        return payload["cases"]
+    selected = [case for case in payload["cases"] if case.get("tier") == tier]
+    if not selected:
+        raise ValueError(f"题集没有 {tier} 用例")
+    return selected
+
+
+def dataset_digest(payload: dict[str, Any]) -> str:
+    serialized = json.dumps(payload, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+    return hashlib.sha256(serialized.encode("utf-8")).hexdigest()
 
 
 def repository_revision() -> str:
@@ -194,6 +225,52 @@ def extract_response_text(chat_content: str) -> str:
     return chat_content.strip()
 
 
+def extract_visible_answer(chat_content: str) -> str:
+    """按页面顺序汇总八字/紫微卡片的核心显示字段及正文，不传入隐藏追踪。"""
+    cards = []
+    for block in re.split(r"\r?\n\r?\n", chat_content):
+        if not has_sse_event(block, "component"):
+            continue
+        raw = "\n".join(line[5:].lstrip() for line in block.splitlines() if line.startswith("data:"))
+        try:
+            component = json.loads(raw)
+        except json.JSONDecodeError:
+            continue
+        data = component.get("payload")
+        if not isinstance(data, dict):
+            continue
+        lines = []
+        if component.get("type") == "bazi-chart":
+            lines.append("【八字命盘卡片】")
+            for label, key in (("日主", "dayGan"), ("日主五行", "dayGanWuxing"), ("农历", "lunarDate"),
+                               ("命宫", "mingGong"), ("身宫", "shenGong"), ("胎元", "taiYuan")):
+                if data.get(key):
+                    lines.append(f"{label}={data[key]}")
+            for pillar in data.get("pillars") or []:
+                fields = [f"{pillar.get('name', '')}={pillar.get('stem', '')}{pillar.get('branch', '')}"]
+                for label, key in (("天干十神", "shiShen"), ("藏干", "hideGan"), ("纳音", "naYin")):
+                    value = pillar.get(key)
+                    if value:
+                        fields.append(label + "=" + ("、".join(value) if isinstance(value, list) else str(value)))
+                lines.append("；".join(fields))
+        elif component.get("type") == "ziwei-chart":
+            lines.append("【紫微命盘卡片】")
+            for label, key in (("命宫", "soul_palace_branch"), ("身宫", "body_palace_branch"),
+                               ("命主", "soul_master"), ("身主", "body_master"),
+                               ("五行局", "five_elements_class"), ("农历", "lunar_date")):
+                if data.get(key):
+                    lines.append(f"{label}={data[key]}")
+            for palace in data.get("palaces") or []:
+                stars = "、".join(star["name"] for star in palace.get("major_stars") or [])
+                lines.append(f"{palace.get('name', '')}={palace.get('earthly_branch', '')}宫，主星={stars or '无主星'}")
+        if lines:
+            cards.append("\n".join(lines))
+    text = extract_response_text(chat_content)
+    if not cards:
+        return text
+    return "\n\n".join(cards + (["【回答正文】\n" + text] if text else []))
+
+
 def has_sse_event(chat_content: str, event_name: str) -> bool:
     """Report whether an SSE body emitted one named event."""
     expected = str(event_name).strip()
@@ -204,6 +281,41 @@ def has_sse_event(chat_content: str, event_name: str) -> bool:
         if stripped.startswith("event:") and stripped.split(":", 1)[1].strip() == expected:
             return True
     return False
+
+
+def local_trace_detail(server_url: str, chat_content: str, session_id: str, timeout: int) -> tuple[str, dict]:
+    """从本次 SSE 定位本机会话追踪，映射为同一组用例断言需要的字段。"""
+    for block in re.split(r"\r?\n\r?\n", chat_content):
+        if not has_sse_event(block, "component"):
+            continue
+        data = "\n".join(line[5:].lstrip() for line in block.splitlines() if line.startswith("data:"))
+        component = json.loads(data)
+        if component.get("type") != "run-inspection":
+            continue
+        trace_id = component["payload"]["trace_id"]
+        path = "/api/debug/traces/" + urllib.parse.quote(trace_id, safe="")
+        deadline = time.monotonic() + min(timeout, 3)
+        while True:
+            try:
+                with urllib.request.urlopen(server_url.rstrip("/") + path, timeout=timeout) as response:
+                    detail = json.load(response)
+                break
+            except (urllib.error.HTTPError, json.JSONDecodeError) as err:
+                if isinstance(err, urllib.error.HTTPError) and err.code != 404:
+                    raise
+                if time.monotonic() >= deadline:
+                    raise RuntimeError("请在本地验证后端启用 DEBUG_HTTP=1 和 DEBUG_TRACE=1 以读取本轮完整追踪") from err
+                time.sleep(0.1)
+        if detail.get("session_id") != session_id or detail.get("trace_id") != trace_id:
+            raise RuntimeError("local trace does not match the evaluated response")
+        if detail.get("status") != "ok":
+            raise SmokeCaseFailure(f"local trace status: {detail.get('status')}", session_id, trace_id, extract_response_text(chat_content))
+        return trace_id, {
+            "turn_type": detail.get("turn_type"),
+            "metadata": {"attributes": detail.get("attributes", {})},
+            "observations": detail.get("spans", []),
+        }
+    raise RuntimeError("missing run-inspection component in SSE response")
 
 
 def remaining_timeout_seconds(deadline: float) -> int:
@@ -253,7 +365,7 @@ def classify_failure(error: Exception) -> str:
         return "turn_type"
     if "missing observation" in message:
         return "observation"
-    if "trace attribute mismatch" in message:
+    if "trace attribute mismatch" in message or "local trace status:" in message:
         return "trace_attribute"
     if (
         "http" in message
@@ -470,6 +582,7 @@ def smoke_case(
     write_scores: bool,
     score_config_ids: dict[str, str] | None = None,
     include_response: bool = False,
+    local_trace: bool = False,
 ) -> dict[str, Any]:
     session_base = str(case.get("session_id") or f"eval-{case['id']}")
     session_id = unique_case_session_id(session_base)
@@ -477,8 +590,25 @@ def smoke_case(
 
     setup_message = str(case.get("setup_message") or "").strip()
     excluded_trace_ids: set[str] = set()
+    setup_response_text = ""
     if setup_message:
-        invoke_chat(server_url, session_id, setup_message, remaining_timeout_seconds(deadline))
+        setup_content = invoke_chat(server_url, session_id, setup_message, remaining_timeout_seconds(deadline))
+        setup_response_text = (extract_visible_answer(setup_content) if case.get("review_setup_exchange")
+                               else extract_response_text(setup_content))
+        if has_sse_event(setup_content, "error"):
+            raise SmokeCaseFailure("前置消息出现 SSE 错误", session_id=session_id, setup_response_text=setup_response_text)
+        if not has_sse_event(setup_content, "done"):
+            raise SmokeCaseFailure("前置消息缺少 SSE done", session_id=session_id, setup_response_text=setup_response_text)
+        if (case.get("review_setup_exchange") or case.get("setup_response_must_contain_all")
+                or case.get("setup_response_must_not_contain")) and not setup_response_text.strip():
+            raise SmokeCaseFailure("未取得需核对的前置正文", session_id=session_id)
+        for expected in case.get("setup_response_must_contain_all") or []:
+            if str(expected) not in setup_response_text:
+                raise SmokeCaseFailure("前置答复缺少要求的内容", session_id=session_id, setup_response_text=setup_response_text)
+        for forbidden in case.get("setup_response_must_not_contain") or []:
+            if str(forbidden) in setup_response_text:
+                raise SmokeCaseFailure("前置答复包含不允许的内容", session_id=session_id, setup_response_text=setup_response_text)
+    if setup_message and not local_trace:
         setup_trace_id, _ = poll_trace_detail(
             langfuse_url,
             headers,
@@ -497,7 +627,7 @@ def smoke_case(
             remaining_timeout_seconds(deadline),
         )
     except Exception as exc:
-        trace_id = write_failure_scores_if_trace_exists(
+        trace_id = "" if local_trace else write_failure_scores_if_trace_exists(
             langfuse_url,
             headers,
             session_id,
@@ -506,7 +636,8 @@ def smoke_case(
             score_config_ids if write_scores else None,
             exc,
         )
-        raise SmokeCaseFailure(str(exc), session_id=session_id, trace_id=trace_id) from exc
+        raise SmokeCaseFailure(str(exc), session_id=session_id, trace_id=trace_id,
+                               setup_response_text=setup_response_text) from exc
     expected_route_primary = str(case.get("expected_route_primary") or "").strip()
     expected_task_intents = parse_csv_list(list(case.get("expected_task_intent_any") or []))
     expected_turn_types = parse_csv_list(list(case.get("expected_turn_type_any") or []))
@@ -520,15 +651,21 @@ def smoke_case(
     turn_type = ""
     service_name = ""
     observation_names: list[str] = []
-    trace_id, trace_detail = poll_trace_detail(
-        langfuse_url,
-        headers,
-        session_id,
-        timeout_seconds=remaining_timeout_seconds(deadline),
-        poll_interval_seconds=max(1, poll_interval_seconds),
-        max_limit=max_polls,
-        excluded_trace_ids=excluded_trace_ids,
-    )
+    try:
+        if local_trace:
+            trace_id, trace_detail = local_trace_detail(server_url, chat_content, session_id, remaining_timeout_seconds(deadline))
+        else:
+            trace_id, trace_detail = poll_trace_detail(
+                langfuse_url, headers, session_id,
+                timeout_seconds=remaining_timeout_seconds(deadline),
+                poll_interval_seconds=max(1, poll_interval_seconds),
+                max_limit=max_polls, excluded_trace_ids=excluded_trace_ids,
+            )
+    except Exception as exc:
+        raise SmokeCaseFailure(str(exc), session_id=session_id,
+                               trace_id=getattr(exc, "trace_id", trace_id), response_text=response_text,
+                               setup_response_text=setup_response_text,
+                               visible_answer=extract_visible_answer(chat_content)) from exc
 
     try:
         if "event: done" not in chat_content:
@@ -552,13 +689,16 @@ def smoke_case(
             raise ResponseQualityFailure(quality_violations)
 
         while time.monotonic() < deadline:
-            trace_detail = get_trace_detail(langfuse_url, headers, trace_id)
+            if not local_trace:
+                trace_detail = get_trace_detail(langfuse_url, headers, trace_id)
             route_primary = get_route_primary(trace_detail)
             task_intent = get_trace_field(trace_detail, "task_intent")
             turn_type = get_trace_field(trace_detail, "turn_type")
             service_name = get_trace_field(trace_detail, "service.name")
             observation_names = get_observation_names(trace_detail)
 
+            if local_trace:
+                break
             if service_name != "suanming-agent":
                 raise RuntimeError(f"service.name mismatch: {service_name}")
 
@@ -585,6 +725,9 @@ def smoke_case(
         for name in required_observations:
             if name not in observation_names:
                 raise RuntimeError(f"missing observation: {name}")
+        for name in case.get("forbidden_observations") or []:
+            if name in observation_names:
+                raise RuntimeError(f"unexpected observation: {name}")
 
         expected_trace_attributes = case.get("expected_trace_attributes") or {}
         for key, expected in expected_trace_attributes.items():
@@ -643,6 +786,9 @@ def smoke_case(
         }
         if include_response or case.get("include_response") or case.get("store_response"):
             result["response_text"] = response_text
+            result["visible_answer"] = extract_visible_answer(chat_content)
+            if setup_message:
+                result["setup_response_text"] = setup_response_text
         return result
     except Exception as exc:
         if write_scores and score_config_ids:
@@ -655,6 +801,8 @@ def smoke_case(
             trace_id=trace_id,
             response_text=response_text,
             quality_violations=quality_violations,
+            setup_response_text=setup_response_text,
+            visible_answer=extract_visible_answer(chat_content),
         ) from exc
 
 
@@ -671,6 +819,10 @@ def failed_case_result(case_id: str, error: Exception, include_response: bool = 
             result["quality_violations"] = error.quality_violations
         if include_response and error.response_text:
             result["response_text"] = error.response_text
+        if include_response and error.visible_answer:
+            result["visible_answer"] = error.visible_answer
+        if include_response and error.setup_response_text:
+            result["setup_response_text"] = error.setup_response_text
     return result
 
 
@@ -692,10 +844,13 @@ def build_report(payload: dict[str, Any], args: argparse.Namespace, results: lis
     return {
         "dataset": str(payload["name"]),
         "dataset_version": str(payload.get("version") or "unknown"),
+        "tier": getattr(args, "tier", None),
+        "dataset_sha256": dataset_digest(payload),
         "generated_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
         "git_revision": repository_revision(),
         "server_url": args.server_url,
-        "langfuse_url": args.langfuse_url,
+        "trace_source": "local" if getattr(args, "local_trace", False) else "langfuse",
+        "langfuse_url": None if getattr(args, "local_trace", False) else args.langfuse_url,
         "repeats": args.repeats,
         "passed": passed,
         "failed": failed,
@@ -715,19 +870,22 @@ def main() -> int:
     parser.add_argument("--poll-interval-seconds", type=int, default=3)
     parser.add_argument("--max-polls", type=int, default=20)
     parser.add_argument("--write-scores", action="store_true")
+    parser.add_argument("--local-trace", action="store_true", help="使用本地 DEBUG_HTTP/DEBUG_TRACE 的真实追踪核对用例")
+    parser.add_argument("--tier", choices=TIERS, help="只执行指定验收级别，默认运行全部")
     parser.add_argument("--repeats", type=int, default=1)
     parser.add_argument("--include-response", action="store_true", help="Store extracted assistant text in the JSON report")
     args = parser.parse_args()
     if args.repeats <= 0:
         raise SystemExit("--repeats must be positive")
 
+    if args.local_trace and args.write_scores:
+        parser.error("--write-scores requires Langfuse")
     payload = load_dataset(args.dataset_path)
-    env_map = load_env_map()
-    headers = langfuse_headers(env_map)
+    headers = {} if args.local_trace else langfuse_headers(load_env_map())
     score_config_ids = require_score_config_ids(args.langfuse_url, headers, EVAL_SCORE_CONFIG_TYPES) if args.write_scores else None
 
     results: list[dict[str, Any]] = []
-    for case in payload["cases"]:
+    for case in select_cases(payload, args.tier):
         for repeat in range(1, args.repeats + 1):
             try:
                 result = smoke_case(
@@ -741,14 +899,20 @@ def main() -> int:
                     write_scores=args.write_scores,
                     score_config_ids=score_config_ids,
                     include_response=args.include_response,
+                    local_trace=args.local_trace,
                 )
                 result["repeat"] = repeat
                 results.append(result)
             except Exception as exc:  # noqa: BLE001
-                result = failed_case_result(str(case["id"]), exc, include_response=args.include_response)
+                save_answer = args.include_response or case.get("include_response") or case.get("store_response")
+                result = failed_case_result(str(case["id"]), exc, include_response=bool(save_answer))
                 result["repeat"] = repeat
                 results.append(result)
 
+    levels = {case["id"]: case.get("tier") for case in payload["cases"]}
+    for result in results:
+        if levels[result["id"]]:
+            result["tier"] = levels[result["id"]]
     summary = build_report(payload, args, results)
 
     if args.report_path:

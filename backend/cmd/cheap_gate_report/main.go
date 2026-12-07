@@ -17,7 +17,7 @@ import (
 func main() {
 	var (
 		inputPath  = flag.String("input", "../logs/reports/cheap-gate/hits.jsonl", "path to cheap gate JSONL samples")
-		outputPath = flag.String("output", "../eval/reports/cheap-gate-summary.json", "path to write summary JSON")
+		outputPath = flag.String("output", "../eval/reports/current/cheap-gate-summary.json", "path to write summary JSON")
 		preview    = flag.Int("preview", 5, "number of raw samples to keep in preview")
 	)
 	flag.Parse()

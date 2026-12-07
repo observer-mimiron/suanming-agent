@@ -1,6 +1,5 @@
-// This file belongs to the deterministic tool layer.
-// It owns knowledge catalog tool behavior for this package.
-// It executes governed tools; user-facing synthesis stays in runtime.
+// 本文件属于工具层，读取指定术数的资料图并汇总各书所收章节。
+// 阅读权限和可见页面由知识服务确定，目录不生成解读。
 package tools
 
 import (
@@ -30,8 +29,10 @@ func (t *KnowledgeCatalogTool) Description() string {
 
 func (t *KnowledgeCatalogTool) Label() string { return "知识目录" }
 
-func (t *KnowledgeCatalogTool) Execute(_ context.Context, _ map[string]any) (any, error) {
-	nodes, edges, err := t.client.GetGraph()
+// Execute 使用调用方的术数范围读取目录；旧调用返回全部可见资料。
+func (t *KnowledgeCatalogTool) Execute(ctx context.Context, params map[string]any) (any, error) {
+	domain, _ := params["domain"].(string)
+	nodes, edges, err := t.client.GetGraphInDomain(ctx, domain)
 	if err != nil {
 		return map[string]any{"error": fmt.Sprintf("catalog unavailable: %v", err)}, nil
 	}

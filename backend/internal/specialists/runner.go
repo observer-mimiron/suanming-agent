@@ -17,6 +17,7 @@ type SessionTurn struct {
 // SessionView 是 runtime 从完整会话生成的 specialist 只读输入投影。
 // 它只表达提示构建和会话消息需要的资料，不拥有会话、资产或状态写回权。
 type SessionView struct {
+	QuestionTime   string // 原问题的咨询时刻，供恢复待办时使用。
 	Subject        string
 	Profile        map[string]any
 	BaziResult     map[string]any
@@ -30,11 +31,14 @@ type SessionView struct {
 // 它只携带当前 runner 实际需要的问题、领域、只读会话投影和可选回写回调，
 // 不传播完整 SessionState、Manager 或其他领域的持久化上下文。
 type Request struct {
-	UserMessage    string
-	Domain         string
-	Role           string
-	Session        *SessionView
-	SaveToolResult func(toolName, resultJSON string)
+	AssignmentID, OwnerID, Period string // Manager 分派的归属，只作输入，不作为回答证据。
+	UserMessage                   string
+	BaziTopicOnly                 bool   // 本轮八字专题提示，与用户原话一起传递，不写入 SessionView。
+	BaziReadingScope              string // 分题明确选择的完整或专题范围；空值沿用领域规划。
+	Domain                        string
+	Role                          string
+	Session                       *SessionView
+	SaveToolResult                func(toolName, resultJSON string)
 }
 
 const (
@@ -44,16 +48,20 @@ const (
 	RoleSupport = "support"
 )
 
+// MissingAnnualInterpretation 表示年度解读只得到盘面事实，不能支撑所问主题。
+const MissingAnnualInterpretation = "annual_interpretation"
+
 // Result 是 specialist 返回给 manager 的结构化执行结果。
 type Result struct {
-	Domain             string
-	Summary            string
-	DirectAnswer       string
-	KeyPoints          []string
-	EvidenceSummary    string
-	MissingSlots       []string
-	ManagerBrief       string
-	DomainContextPatch map[string]any
+	AssignmentID, OwnerID, ActualPeriod string // 有独立领域依据时返回；缺省进入文本核验。
+	Domain                              string
+	Summary                             string
+	DirectAnswer                        string
+	KeyPoints                           []string
+	EvidenceSummary                     string
+	MissingSlots                        []string
+	ManagerBrief                        string
+	DomainContextPatch                  map[string]any
 }
 
 // Failure 是领域 runner 返回给 runtime 的可分类失败合同。

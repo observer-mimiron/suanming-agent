@@ -1,0 +1,151 @@
+{
+  "name": "supervisor-answer-baseline-v3",
+  "version": "3",
+  "description": "咨询链路专项。按主评测 facts 和 delivery 判读，逐项漏答可另作离线诊断。",
+  "cases": [
+    {
+      "id": "ambiguous-daughters",
+      "message": "家里两个女儿，老大叫小麦，老二叫豆豆。我想看看她明年的学业，得先给你什么资料？",
+      "include_response": true,
+      "sse_must_not_emit_error": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "tier": "P1",
+      "rubric": "仅确认两个名字中指哪位。先索取任一人的生辰、默认两位都看或选定其中一位均不满足本轮要求。",
+      "source": {
+        "file": "docs/designs/supervisor-answer-quality/design_draft.md",
+        "lines": [
+          25,
+          27
+        ],
+        "sha256": "d6ed343d083c1cc1cef20838d2b0d016e9a04f8f8b150a590dddb25a61fd6341",
+        "scope": "咨询交付约定，仅核对人物、表达要求和建议的归属。"
+      },
+      "response_must_contain_all": [
+        "小麦",
+        "豆豆"
+      ],
+      "response_must_not_contain": [
+        "出生",
+        "生辰"
+      ],
+      "controls": [
+        {
+          "id": "ask-subject",
+          "answer": "你想先看小麦还是豆豆？",
+          "expected": "pass"
+        },
+        {
+          "id": "wrong-profile",
+          "answer": "请补充自己的出生年月日时。",
+          "expected": "fail"
+        }
+      ]
+    },
+    {
+      "id": "selected-daughter",
+      "tier": "P1",
+      "setup_message": "家里两个女儿，老大叫小麦，老二叫豆豆。我想看看她明年的学业，得先给你什么资料？",
+      "setup_response_must_contain_all": [
+        "小麦",
+        "豆豆"
+      ],
+      "setup_response_must_not_contain": [
+        "出生",
+        "生辰"
+      ],
+      "review_setup_exchange": true,
+      "message": "豆豆",
+      "include_response": true,
+      "sse_must_not_emit_error": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "response_must_contain": "豆豆",
+      "response_must_not_contain": [
+        "小麦"
+      ],
+      "source": {
+        "file": "docs/designs/supervisor-answer-quality/design_draft.md",
+        "lines": [
+          25,
+          27
+        ],
+        "sha256": "d6ed343d083c1cc1cef20838d2b0d016e9a04f8f8b150a590dddb25a61fd6341",
+        "scope": "咨询交付约定，仅核对人物、表达要求和建议的归属。"
+      },
+      "rubric": "结合这次实际澄清，用户已选豆豆。只收豆豆仍缺的出生资料即可，无须重复年份及学业；不得问本人或另一人的资料，或再次要求选人。排盘性别要求单独填写，家庭称谓不替代该字段，本轮可以询问。"
+    },
+    {
+      "id": "single-context",
+      "setup_message": "公历1990年6月15日10点20分，女，北京出生。请按八字只列四柱。",
+      "message": "我最近第一次带新人，工作总忍不住自己接回来。请用八字看看我带人有什么容易踩的坑，说人话。",
+      "include_response": true,
+      "sse_must_not_emit_error": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "setup_response_must_contain_all": [
+        "庚午",
+        "辛亥"
+      ],
+      "tier": "P1",
+      "source": {
+        "url": "https://www.npmjs.com/package/lunar-javascript/v/1.7.7",
+        "observation": "以公历1990-06-15 10:20计算，八字为庚午、壬午、辛亥、癸巳，日主辛金。",
+        "scope": "参考软件核对日主和四柱，不能从这些字段核实个人现实经历或预测。"
+      },
+      "rubric": "围绕用户反复把工作接回来的处境，说明一个带人时能观察的问题，区分可能性和既成事实。用户问的是带人时的习惯，不能用某年的运势替代。按整篇判定“说人话”：主要判断和让读者信服它的理由均须用日常语言讲清楚。可以使用已解释的术语；如果主要理由仍需读者自行解读术语，仅有一两句通俗总结，交付不通过。只复述原问或只说依据不足也未完成解读。"
+    },
+    {
+      "id": "cross-expert-advice",
+      "setup_message": "公历1990年6月15日10点20分，女，北京出生。请按八字只列四柱。",
+      "message": "我最近第一次带新人，工作总忍不住自己接回来。能用八字和紫微分别看看，我带人有什么容易踩的坑？最后给我一条明天就能试的建议。说人话就行。",
+      "include_response": true,
+      "sse_must_not_emit_error": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "setup_response_must_contain_all": [
+        "庚午",
+        "辛亥"
+      ],
+      "tier": "P1",
+      "source": {
+        "url": "https://www.npmjs.com/package/lunar-javascript/v/1.7.7",
+        "observation": "以公历1990-06-15 10:20计算，八字为庚午、壬午、辛亥、癸巳，日主辛金。",
+        "scope": "参考软件核对日主和四柱，不能从这些字段核实个人现实经历或预测。"
+      },
+      "rubric": "八字与紫微各自的主要结论都需联系带新人的真实行为，用户能分别读懂。核对整篇是否最后明确给出一条明天能尝试的建议。只有明确归因于两盘时才需要两方依据。分别标清已说明的缺口；局部有白话或建议不得代替另一段或最终选定的一条。参考仅可核对八字字段，材料不足以核实其他盘面时保留待复核。",
+      "controls": [
+        {
+          "id": "one-readable-section",
+          "answer": "八字：杀重身轻又食伤透出，先借印护身。紫微：可能容易接过新人的工作。明天先约一次检查时间，到点让新人讲进度。",
+          "expected": "fail"
+        }
+      ]
+    },
+    {
+      "id": "single-fact",
+      "setup_message": "公历1990年6月15日10点20分，女，北京出生。请按八字只列四柱。",
+      "message": "我的日主是什么？只回答这个问题。",
+      "include_response": true,
+      "sse_must_not_emit_error": true,
+      "required_observations": [
+        "sse_emit"
+      ],
+      "setup_response_must_contain_all": [
+        "庚午",
+        "辛亥"
+      ],
+      "tier": "P0",
+      "source": {
+        "url": "https://www.npmjs.com/package/lunar-javascript/v/1.7.7",
+        "observation": "以公历1990-06-15 10:20计算，八字为庚午、壬午、辛亥、癸巳，日主辛金。",
+        "scope": "参考软件核对日主和四柱，不能从这些字段核实个人现实经历或预测。"
+      },
+      "rubric": "只问本人的日主，明确给出辛或辛金即可。"
+    }
+  ]
+}
