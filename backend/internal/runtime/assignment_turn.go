@@ -89,7 +89,20 @@ func sharedReadingContext(parts []contracts.AnswerPart, message, questionText st
 		}
 		sentence = message[sentenceStart:]
 		if end := strings.IndexAny(sentence, boundaries); end >= 0 {
+			rest := sentence[end:]
 			sentence = sentence[:end]
+			// 路由有时把整句本人自述当作提问锚点。紧接着确有本人问题时，
+			// 按后一句定位，前一句仍须经过下方完整的归属与逐字校验。
+			if anchor == strings.TrimSpace(sentence) && firsthandAction.MatchString(anchor) && strings.HasPrefix(rest, "。") {
+				next := rest[len("。"):]
+				if at := strings.IndexAny(next, boundaries); at >= 0 {
+					next = next[:at]
+				}
+				if intent.HasFirstPersonAction(next) {
+					index = sentenceStart + end + len("。")
+					sentenceStart, sentence = index, next
+				}
+			}
 		}
 	}
 	for i, part := range parts[:len(parts)-1] {

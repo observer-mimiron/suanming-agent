@@ -316,3 +316,25 @@ func TestSharedReadingAnchorCanIncludePreviousSelfStatement(t *testing.T) {
 		}
 	}
 }
+
+// 真实路由会把分题指到前一整句背景。只在下一句仍明确问本人时接受这份来源。
+func TestReadingAnchoredOnBackgroundCanSupplyIndependentAdvice(t *testing.T) {
+	const bg = "我最近第一次带新人，工作总忍不住自己接回来"
+	const action = "最后给我一条明天就能试的建议"
+	for _, tc := range []struct{ question, want string }{
+		{"能用八字和紫微分别看看，我带人有什么容易踩的坑", bg},
+		{"能用八字和紫微分别看看，她带人有什么容易踩的坑", ""},
+	} {
+		msg := bg + "。" + tc.question + "？" + action + "。"
+		read := contracts.AnswerPart{Kind: "reading", Subjects: []string{"我"}, Anchor: bg}
+		advice := contracts.AnswerPart{Kind: "synthesis", Source: "explicit", Anchor: action, DependsOn: []int{0, 1}}
+		source, _ := sharedReadingContext([]contracts.AnswerPart{read, read, advice}, msg, msg)
+		if source != tc.want {
+			t.Fatalf("问题 %s：背景 %q", tc.question, source)
+		}
+		tu := assignmentTurn{question: msg, parts: []*boundPart{{label: "自己", background: source, proposal: read}, {label: "自己", background: source, proposal: read}, {proposal: advice}}}
+		if _, ok := tu.standaloneAdvice(tu.parts[2]); ok != (tc.want != "") {
+			t.Fatalf("建议依据与自述归属不符：%s", tc.question)
+		}
+	}
+}
