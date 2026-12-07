@@ -114,9 +114,26 @@ def backend_request(base_url, body, timeout=120):
         signal.signal(signal.SIGALRM, previous_handler)
 
 
+def get_execution_snapshot(trace):
+    """读取后端 inspection 使用的执行快照；旧追踪可能没有该对象。"""
+    if not isinstance(trace, dict):
+        return None
+    metadata = trace.get("metadata") or {}
+    for attributes in (trace.get("attributes"), metadata.get("attributes")):
+        if isinstance(attributes, dict):
+            snapshot = attributes.get("runtime.execution_snapshot")
+            if isinstance(snapshot, dict):
+                return snapshot
+    return None
+
+
 def get_trace_field(trace, key):
     if trace is None:
         return ""
+    snapshot = get_execution_snapshot(trace)
+    if snapshot is not None and key in ("primary_domain", "task_intent", "conversation_intent"):
+        value = snapshot.get(key)
+        return value if value not in (None, "") else ""
     if key in trace and trace[key] not in (None, ""):
         return trace[key]
     metadata = trace.get("metadata") or {}
@@ -133,6 +150,8 @@ def get_route_primary(trace):
     value = get_trace_field(trace, "primary_domain")
     if value:
         return value
+    if get_execution_snapshot(trace) is not None:
+        return ""
     return get_trace_field(trace, "approved_route.primary_domain")
 
 

@@ -319,3 +319,18 @@ func TestNewSelfAliasesCreateSingleOwner(t *testing.T) {
 		}
 	}
 }
+
+func TestDayPillarAndDayMasterRelationUseOneBoundFact(t *testing.T) {
+	const msg = "女，公历1996年11月3日14点整在香港出生。想用八字看看。排盘上哪两个字是我的日柱？日主跟它有什么关系？"
+	fact, subject, birth := matchNatalFact(msg, map[string]any{"birthplace": "香港"})
+	if fact != dayPillarFact || subject != "自己" || !birth {
+		t.Fatalf("字段、对象或资料归属错误：%q %q %v", fact, subject, birth)
+	}
+	answer := fact.answer(map[string]any{"pillars": []map[string]any{{"name": "日柱", "stem": "甲", "branch": "辰"}}})
+	if !strings.Contains(answer, "甲辰") || !strings.Contains(answer, "日柱的天干") {
+		t.Fatal(answer)
+	}
+	if extra, _, _ := matchNatalFact(msg+"我的工作适合换吗？", map[string]any{"birthplace": "香港"}); extra != "" {
+		t.Fatal("不能吞掉额外的工作咨询")
+	}
+}

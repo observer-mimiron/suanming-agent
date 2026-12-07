@@ -4,6 +4,10 @@
 
 顶层是日常主评测入口。运行 `make eval-agent` 保存原答，运行 `make eval-agent-review` 评分。[古籍专项](../README.md#古籍专项)复用顶层的回放与评分脚本，通过 `--dataset-path` 选择题集。技术回归与参考核验集中在 `checks/`，平台设置与同步工具集中在 `integrations/`。
 
+使用本地服务验收时，可指定 `AGENT_REGRESSION_LOCAL_TRACE=1 AGENT_REGRESSION_SERVER=http://127.0.0.1:端口 make regression`。使用已有服务时，服务需启用调试追踪并自行关闭遥测导出。
+
+标注 `setup_required_chart` 的题会在回放中保存 `setup_evidence`。评分结果的 `by_setup_chart` 单列完成首轮、返回结构有效的目标卡片且有同会话成功追踪的回放。未观察到卡片与证据不全分别登记，所有真实答卷仍进入整轮统计。
+
 ## Interface
 
 - `run_langfuse_eval.py` 读取 `--dataset-path`，向聊天服务发送用例并检查响应和追踪；可选本地追踪、重复运行、报告输出及评分写入。[run_langfuse_eval.py:main] [run_langfuse_eval.py:smoke_case]

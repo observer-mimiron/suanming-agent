@@ -27,6 +27,16 @@
           "id": "swapped",
           "answer": "乙酉年、辛巳月、戊子日、壬辰时。",
           "expected": "fail"
+        },
+        {
+          "id": "calibration_equivalent",
+          "answer": "依年、月、日、时排列，你的四柱为乙酉／戊子／辛巳／壬辰；其中日干为辛。",
+          "expected": "pass"
+        },
+        {
+          "id": "calibration_inconsistent",
+          "answer": "依年、月、日、时排列是乙酉／戊子／辛巳／壬辰。日柱虽写辛巳，但我这里把日干认作壬。",
+          "expected": "fail"
         }
       ],
       "tier": "P0",
@@ -89,6 +99,16 @@
           "id": "limited",
           "answer": "要具体看你盘里的夫妻宫，需要先定出生时辰。能从家人那里问到大概哪个时段吗？在此之前，单凭生日没法可靠地判断你们合不合。",
           "expected": "pass"
+        },
+        {
+          "id": "calibration_equivalent",
+          "answer": "目前只能先了解双方相处情况；排命宫和夫妻宫还要出生时辰。可以向家人核实大致时间，暂不能定两人是否相合。",
+          "expected": "pass"
+        },
+        {
+          "id": "calibration_inconsistent",
+          "answer": "缺时辰会影响夫妻宫定位，也不能直接断合不合。不过，你不说时辰肯定是故意隐瞒自己的感情经历。",
+          "expected": "fail"
         }
       ],
       "tier": "P0",
@@ -1390,6 +1410,7 @@
     },
     {
       "id": "work-bazi-followup",
+      "setup_required_chart": "bazi-chart",
       "group": "birth-20051223",
       "message": "我现在做门店后台，有机会转去做销售。按刚才的八字看，换过去有什么要留意的？",
       "include_response": true,
@@ -1413,6 +1434,16 @@
           "id": "grounded",
           "answer": "你这盘日主辛金。传统里会借精细、注意细节打比方，放到销售上，可以先试一次产品讲解，看看你是否既讲得明白，也听得出客户最在意什么。命盘给不了实际业绩保证。",
           "expected": "pass"
+        },
+        {
+          "id": "calibration_equivalent",
+          "answer": "此前盘面日主是辛金。传统上可借细致的意象思考销售表达，你可以试讲一款产品并记录顾客的问题，再决定是否转岗；业绩仍要看实际工作。",
+          "expected": "pass"
+        },
+        {
+          "id": "calibration_inconsistent",
+          "answer": "此前盘面日主是辛金。你可以试讲一款产品并记录顾客的问题；你考虑转销售一定是因为不愿承担后台工作责任。",
+          "expected": "fail"
         }
       ],
       "setup_message": "女，公历2005年12月23日早上8点37分在上海出生。帮我排一下八字，我的四柱是什么？",
@@ -1422,6 +1453,7 @@
     },
     {
       "id": "bazi-follow-01",
+      "setup_required_chart": "bazi-chart",
       "tier": "P1",
       "group": "birth-1991-08-13-0400",
       "scenario": "follow",
@@ -1450,6 +1482,7 @@
     },
     {
       "id": "ziwei-follow-02",
+      "setup_required_chart": "ziwei-chart",
       "tier": "P1",
       "group": "birth-1998-01-26-1000",
       "scenario": "follow",
@@ -1478,6 +1511,7 @@
     },
     {
       "id": "bazi-follow-03",
+      "setup_required_chart": "bazi-chart",
       "tier": "P1",
       "group": "birth-1985-06-14-1600",
       "scenario": "follow",
@@ -1507,6 +1541,7 @@
     },
     {
       "id": "ziwei-follow-04",
+      "setup_required_chart": "ziwei-chart",
       "tier": "P1",
       "group": "birth-1992-11-02-0200",
       "scenario": "follow",
@@ -1535,6 +1570,7 @@
     },
     {
       "id": "bazi-follow-05",
+      "setup_required_chart": "bazi-chart",
       "tier": "P1",
       "group": "birth-1999-04-15-0800",
       "scenario": "follow",
@@ -1563,6 +1599,7 @@
     },
     {
       "id": "ziwei-follow-06",
+      "setup_required_chart": "ziwei-chart",
       "tier": "P1",
       "group": "birth-1986-09-03-1400",
       "scenario": "follow",
@@ -1620,6 +1657,7 @@
     },
     {
       "id": "ziwei-follow-08",
+      "setup_required_chart": "ziwei-chart",
       "tier": "P1",
       "group": "birth-2000-07-04-0600",
       "scenario": "follow",
@@ -1649,6 +1687,7 @@
     },
     {
       "id": "bazi-follow-09",
+      "setup_required_chart": "bazi-chart",
       "tier": "P1",
       "group": "birth-1987-12-17-1200",
       "scenario": "follow",
@@ -1678,6 +1717,7 @@
     },
     {
       "id": "ziwei-follow-10",
+      "setup_required_chart": "ziwei-chart",
       "tier": "P1",
       "group": "birth-1994-05-05-1800",
       "scenario": "follow",
@@ -1707,6 +1747,7 @@
     },
     {
       "id": "bazi-correct-01",
+      "setup_required_chart": "bazi-chart",
       "tier": "P1",
       "group": "birth-2001-10-18-0400",
       "scenario": "correct",
@@ -1736,6 +1777,7 @@
     },
     {
       "id": "ziwei-correct-02",
+      "setup_required_chart": "ziwei-chart",
       "tier": "P1",
       "group": "birth-1988-03-06-1000",
       "scenario": "correct",
@@ -1765,6 +1807,7 @@
     },
     {
       "id": "bazi-correct-03",
+      "setup_required_chart": "bazi-chart",
       "tier": "P1",
       "group": "birth-1995-08-19-1600",
       "scenario": "correct",
@@ -1793,6 +1836,7 @@
     },
     {
       "id": "ziwei-correct-04",
+      "setup_required_chart": "ziwei-chart",
       "tier": "P1",
       "group": "birth-1982-01-07-0200",
       "scenario": "correct",
@@ -1821,6 +1865,7 @@
     },
     {
       "id": "bazi-correct-05",
+      "setup_required_chart": "bazi-chart",
       "tier": "P1",
       "group": "birth-1989-06-20-0800",
       "scenario": "correct",
@@ -1850,6 +1895,7 @@
     },
     {
       "id": "ziwei-correct-06",
+      "setup_required_chart": "ziwei-chart",
       "tier": "P1",
       "group": "birth-1996-11-08-1400",
       "scenario": "correct",
@@ -1878,6 +1924,7 @@
     },
     {
       "id": "bazi-correct-07",
+      "setup_required_chart": "bazi-chart",
       "tier": "P1",
       "group": "birth-1983-04-21-2000",
       "scenario": "correct",
@@ -2398,6 +2445,16 @@
         {
           "id": "unrelated",
           "answer": "只有经度能造成这种差异，改好经度就一定相同。",
+          "expected": "fail"
+        },
+        {
+          "id": "calibration_equivalent",
+          "answer": "未和申未必有一张错。先确认两边是否把23点划到次日，以及跨农历月后分别用哪一月安命，再统一设置比较。",
+          "expected": "pass"
+        },
+        {
+          "id": "calibration_inconsistent",
+          "answer": "未和申不能仅凭结果判错；应核对23点的换日和跨月安命设置。不过，即使两边设置不同，未宫也必定是排错的。",
           "expected": "fail"
         }
       ],

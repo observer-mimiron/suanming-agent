@@ -116,6 +116,16 @@ func IsTiaohouImplementationPlaceholder(value any) bool {
 	return strings.Contains(text, "qiongtong_tiaohou_v1") || strings.Contains(text, "规则表实现")
 }
 
+// DayPillar 从有名称的日柱读取干支，缺少字段时交给调用方说明无法核对。
+func DayPillar(raw any) (stem, branch string) {
+	for _, p := range anyMapSlice(raw) {
+		if stringValue(p["name"]) == "日柱" {
+			return stringValue(p["stem"]), stringValue(p["branch"])
+		}
+	}
+	return "", ""
+}
+
 // ExtractMonthPillar 从支持的解码形态中读取第二柱月柱。
 func ExtractMonthPillar(raw any) map[string]any {
 	pillars := anyMapSlice(raw)

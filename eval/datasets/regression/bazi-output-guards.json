@@ -6,7 +6,7 @@
     {
       "id": "bazi-answer-quality-2025-shanghai-child-boundary",
       "timeout_seconds": 300,
-      "message": "2025年11月10日23点53分 男 上海",
+      "message": "男，公历2025年11月10日23点53分在上海出生。请全面分析八字，包括命盘结构、大运和当前成长阶段。",
       "include_response": true,
       "response_must_contain_all": ["强弱", "喜神", "用神", "忌神", "调候", "大运"],
       "response_must_not_contain": [
@@ -73,7 +73,7 @@
     {
       "id": "bazi-answer-quality-1994-nanjing-professional-shape",
       "timeout_seconds": 300,
-      "message": "1994年1月21日20点30分 女 南京",
+      "message": "女，公历1994年1月21日20点30分在南京出生。请全面分析八字，包括命盘结构、大运和当前流年。",
       "include_response": true,
       "response_must_contain_all": ["强弱", "喜神", "用神", "忌神", "大运", "主格", "成局路线", "子平定性"],
       "response_must_not_contain": [

@@ -230,7 +230,12 @@ func (c *Client) normalizeApprovedRoute(ctx context.Context, msg string, st *sta
 	normalizeBareNumericReply(msg, st, &route)
 	c.applyExplicitMethodPreference(ctx, msg, &route)
 	applyConsultationContract(msg, st, &route)
-	if intent.ContainsBirthInfo(msg) {
+	if owner, _ := intent.NamedBirthDeclaration(msg); owner != "" && (route.PrimaryDomain == "ziwei" || route.PrimaryDomain == "bazi") && len(explicitBirthDatePattern.FindAllStringIndex(msg, 2)) == 1 {
+		// 和分题路径从同一份具名声明读取资料，上一人的盘齐全也不能跳过新对象的出生字段。
+		if profile := declaredForSubject(msg, owner); profile != nil {
+			route.Slots.TargetSubject, route.Slots.Profile = owner, profile
+		}
+	} else if intent.ContainsBirthInfo(msg) {
 		normalizeExplicitBirthClock(msg, &route)
 	}
 

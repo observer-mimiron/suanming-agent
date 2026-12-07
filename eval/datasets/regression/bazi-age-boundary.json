@@ -6,7 +6,7 @@
     {
       "id": "bazi-quality-child-before-first-dayun",
       "timeout_seconds": 300,
-      "message": "2025年11月10日23点53分 男 上海",
+      "message": "男，公历2025年11月10日23点53分在上海出生。请全面分析八字，包括命盘结构、大运和当前成长阶段。",
       "include_response": true,
       "sse_must_not_emit_error": true,
       "response_must_contain_all": [
@@ -65,7 +65,7 @@
     {
       "id": "bazi-quality-adult-active-dayun",
       "timeout_seconds": 300,
-      "message": "1994年1月21日20点30分 女 南京",
+      "message": "女，公历1994年1月21日20点30分在南京出生。请全面分析八字，包括命盘结构、大运和当前流年。",
       "include_response": true,
       "sse_must_not_emit_error": true,
       "response_must_contain_all": [

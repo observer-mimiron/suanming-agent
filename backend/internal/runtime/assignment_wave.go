@@ -606,9 +606,19 @@ func (t *assignmentTurn) evaluate(ctx context.Context, e *Executor, includeDraft
 				fact := item.Facts["四柱"]
 				if a.status.Domain == "ziwei" && a.view != nil {
 					fact = soulPalaceFact.answer(a.view.ZiWeiResult)
+					if strings.Contains(question, "身宫") || strings.Contains(a.proposal.Anchor, "身宫") {
+						if body := stringValue(a.view.ZiWeiResult["body_palace_branch"]); body != "" {
+							if strings.HasPrefix(fact, "这张本命盘缺少") {
+								fact = ""
+							}
+							fact += "身宫在" + body + "宫。"
+							gap = "进一步的解读暂未核实。"
+						}
+					}
 				}
 				if strings.TrimSpace(fact) != "" && !strings.HasPrefix(fact, "这张本命盘缺少") {
 					gap = "已确认的盘面：" + fact + " " + gap
+					a.quotedNatalChart = a.status.Domain == "bazi" || a.status.Domain == "ziwei"
 				}
 			}
 			reason := "review_unverified"

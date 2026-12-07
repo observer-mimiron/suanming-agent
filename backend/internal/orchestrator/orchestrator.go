@@ -92,7 +92,7 @@ func (o *Orchestrator) Run(ctx context.Context, sink EventSink, sessionID, messa
 		sink.Emit(ctx, Event{Type: "done", Data: map[string]any{}})
 		return err
 	}
-	// 明确查询已保存的本人盘面字段时，复用 Manager 的同一字段识别规则。
+	// 明确点名并查询已保存的本命盘字段时，复用 Manager 的同一字段识别规则。
 	// 其余消息仍由 supervisor 判断，避免将后续多问题截断成事实查询。
 	route, localFact := o.runtime.LocalFactRoute(st, message)
 	var approveErr error

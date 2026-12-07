@@ -268,6 +268,12 @@ func prepareAssignedTurn(st *state.SessionState, r policy.ApprovedRoute, msg str
 				targets = append(targets, label)
 			}
 		}
+		if sibling := intent.SiblingLabel(named); sibling != "" {
+			named = resolveSiblingLabel(st, sibling)
+			if named == "" {
+				targets = nil
+			}
+		}
 		if len(r.Slots.Profile) > 0 {
 			if len(targets) == 1 && (named == "" || named == targets[0] || isAmbiguousSubjectReference(named)) {
 				st.MergeSubjectProfile(targets[0], r.Slots.Profile)
@@ -443,7 +449,7 @@ func emitAssignedReply(ctx context.Context, sink EventSink, kind, text string) (
 	return kind, text, err
 }
 
-// deliver 按用户顺序合并已通过的部分；拒绝草稿和失败任务的所有工具数据。
+// deliver 按用户顺序交付通过核验的部分；缺口正文实际引用的本命盘可独立保存，未核实的解读不会入库。
 func (t *assignmentTurn) deliver(ctx context.Context, e *Executor, sink EventSink, st *state.SessionState, r policy.ApprovedRoute, turn contracts.TurnContext) (string, string, error) {
 	if err := ctx.Err(); err != nil {
 		return "agent_error", "", err
@@ -460,10 +466,11 @@ func (t *assignmentTurn) deliver(ctx context.Context, e *Executor, sink EventSin
 	}
 	snap := contracts.ExecutionSnapshot{ConsultationKind: r.ConsultationKind, ConversationIntent: r.ConversationIntent, TurnContext: turn, PrimaryDomain: r.PrimaryDomain, Gate: r.Gate, TaskIntent: r.TaskIntent}
 	next := st.Clone()
-	// 表达改写也要完成最终核验，之后才能一起提交该题的命盘及正文。
+	// 先核验最终文本。缺口正文如果已经交付真实盘面字段，持久化其依据，使下轮能按同一资料版本读回。
 	t.finalizeDeliveryParts(ctx, e)
 	for _, a := range t.parts {
-		if !a.readyToCommit || a.status.State != "succeeded" {
+		quotedOnly := a.quotedNatalChart && a.status.State == "partial"
+		if !quotedOnly && (!a.readyToCommit || a.status.State != "succeeded") {
 			continue
 		}
 		asset, ok := a.boundAsset()
@@ -473,6 +480,9 @@ func (t *assignmentTurn) deliver(ctx context.Context, e *Executor, sink EventSin
 		if !ok {
 			a.stop("failed", "owner", "资料已更新，这一项无法核实。")
 			a.text = ""
+			continue
+		}
+		if quotedOnly {
 			continue
 		}
 		charts = append(charts, struct {

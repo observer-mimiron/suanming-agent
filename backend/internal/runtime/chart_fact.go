@@ -13,6 +13,7 @@ type natalFact intent.NatalFact
 
 const (
 	dayMasterFact   = natalFact(intent.DayMasterFact)
+	dayPillarFact   = natalFact(intent.DayPillarFact)
 	fourPillarsFact = natalFact(intent.FourPillarsFact)
 	soulBranchFact  = natalFact(intent.SoulBranchFact)
 	soulStarsFact   = natalFact(intent.SoulStarsFact)
@@ -33,6 +34,10 @@ func (fact natalFact) answer(chart map[string]any) string {
 	case dayMasterFact:
 		if stem := stringValue(chart["dayGan"]); stem != "" {
 			return "日主是" + stem + stringValue(chart["dayGanWuxing"]) + "。"
+		}
+	case dayPillarFact:
+		if stem, branch := bazidomain.DayPillar(chart["pillars"]); stem != "" && branch != "" {
+			return "日柱是" + stem + branch + "。日主就是日柱的天干，这里是" + stem + "。"
 		}
 	case fourPillarsFact:
 		if text := bazidomain.CompletePillarFactSummary(chart["pillars"]); text != "" {

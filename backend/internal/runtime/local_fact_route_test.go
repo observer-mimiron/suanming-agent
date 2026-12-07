@@ -19,7 +19,7 @@ func TestLocalFactRoutePreservesSubjectAndQuestionBoundaries(t *testing.T) {
 	}
 	for _, msg := range []string{
 		"我的日主是什么？再看看事业。",
-		"我女儿的日主是什么？",
+		"我儿子的日主是什么？",
 		"她的日主是什么？",
 		"今年我的日主是什么？",
 		"我的生日更正为1992年5月20日，我的日主是什么？",
@@ -33,5 +33,28 @@ func TestLocalFactRoutePreservesSubjectAndQuestionBoundaries(t *testing.T) {
 	s.Pending = &state.PendingRequest{}
 	if _, ok = e.LocalFactRoute(s, "我的日主是什么？"); ok {
 		t.Fatal("已有待答问题时不得走捷径")
+	}
+}
+
+func TestLocalFactRouteReadsBothStoredZiweiOwners(t *testing.T) {
+	s := state.NewSession("sibling-followup")
+	for _, label := range []string{"自己", "我的妹妹"} {
+		s.SetActiveSubject(label)
+		s.MergeProfile(completeProfileForResolver(1990))
+		s.StoreChart(state.AssetKindZiweiChart, map[string]any{"soul_palace_branch": "巳"}, "test")
+	}
+	e := &Executor{}
+	for _, c := range []struct{ msg, label string }{
+		{"妹妹的命宫主星是什么？只回答这一项。", "我的妹妹"},
+		{"我的命宫主星是什么？只回答这一项。", "自己"},
+	} {
+		r, ok := e.LocalFactRoute(s, c.msg)
+		if !ok || r.PrimaryDomain != "ziwei" || r.Slots.TargetSubject != c.label || s.Subject != "我的妹妹" {
+			t.Fatalf("查错已存人物：%v %+v", ok, r)
+		}
+	}
+	s.MergeProfile(map[string]any{"hour": 9.0})
+	if route, ok := e.LocalFactRoute(s, "妹妹的命宫主星是什么？"); !ok || route.Slots.TargetSubject != "我的妹妹" || s.HasZiWeiResult() {
+		t.Fatal("资料更正后应按新版本计算，不能带出旧盘")
 	}
 }

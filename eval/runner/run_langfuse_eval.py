@@ -49,6 +49,7 @@ class SmokeCaseFailure(RuntimeError):
         quality_violations: list[str] | None = None,
         setup_response_text: str = "",
         visible_answer: str = "",
+        setup_evidence: dict[str, Any] | None = None,
     ):
         super().__init__(message)
         self.session_id = session_id
@@ -57,6 +58,7 @@ class SmokeCaseFailure(RuntimeError):
         self.quality_violations = quality_violations or []
         self.setup_response_text = setup_response_text
         self.visible_answer = visible_answer
+        self.setup_evidence = setup_evidence
 
 
 class ResponseQualityFailure(RuntimeError):
@@ -281,6 +283,63 @@ def has_sse_event(chat_content: str, event_name: str) -> bool:
         if stripped.startswith("event:") and stripped.split(":", 1)[1].strip() == expected:
             return True
     return False
+
+
+def valid_setup_chart(chart_type: str, payload: Any) -> bool:
+    """只确认卡片结构可供首轮核验，不推断盘面正确或资产归属。"""
+    if not isinstance(payload, dict):
+        return False
+    branches = "子丑寅卯辰巳午未申酉戌亥"
+    if chart_type == "bazi-chart":
+        pillars = payload.get("pillars")
+        if not isinstance(pillars, list):
+            return False
+        valid = {p.get("name") for p in pillars if isinstance(p, dict)
+                 and isinstance(p.get("stem"), str) and p["stem"] in list("甲乙丙丁戊己庚辛壬癸")
+                 and isinstance(p.get("branch"), str) and p["branch"] in list(branches)}
+        return {"年柱", "月柱", "日柱", "时柱"} <= valid
+    if chart_type == "ziwei-chart":
+        palaces = payload.get("palaces")
+        return isinstance(palaces, list) and any(
+            isinstance(p, dict) and p.get("name") == "命宫" and isinstance(p.get("earthly_branch"), str)
+            and p["earthly_branch"] in list(branches) for p in palaces)
+    return False
+
+
+def setup_turn_evidence(chat_content: str, required_chart: str, session_id: str) -> dict[str, Any]:
+    """记录首轮组件和追踪；卡片缺失不等于持久命盘不存在。"""
+    evidence = {"required_chart": required_chart, "chart_status": "unknown", "turn_status": "incomplete"}
+    complete = has_sse_event(chat_content, "done") and not has_sse_event(chat_content, "error")
+    if complete:
+        evidence.update(chart_status="not_observed", turn_status="complete")
+    elif has_sse_event(chat_content, "error"):
+        evidence["turn_status"] = "error"
+    malformed_component = False
+    for block in re.split(r"\r?\n\r?\n", chat_content):
+        if not has_sse_event(block, "component"):
+            continue
+        raw = "\n".join(line[5:].lstrip() for line in block.splitlines() if line.startswith("data:"))
+        try:
+            component = json.loads(raw)
+        except (json.JSONDecodeError, TypeError):
+            malformed_component = True
+            continue
+        if not isinstance(component, dict):
+            malformed_component = True
+            continue
+        payload = component.get("payload")
+        if component.get("type") == required_chart:
+            if valid_setup_chart(required_chart, payload):
+                evidence["chart_status"] = "observed"
+            else:
+                malformed_component = True
+        if component.get("type") == "run-inspection" and isinstance(payload, dict):
+            evidence["trace_id"] = payload.get("trace_id", "")
+            evidence["trace_status"] = payload.get("status", "")
+            evidence["trace_session_matches"] = payload.get("session_id") == session_id
+    if malformed_component and evidence["chart_status"] == "not_observed":
+        evidence["chart_status"] = "unknown"
+    return evidence
 
 
 def local_trace_detail(server_url: str, chat_content: str, session_id: str, timeout: int) -> tuple[str, dict]:
@@ -591,33 +650,40 @@ def smoke_case(
     setup_message = str(case.get("setup_message") or "").strip()
     excluded_trace_ids: set[str] = set()
     setup_response_text = ""
+    required_chart = case.get("setup_required_chart")
+    setup_evidence = ({"required_chart": required_chart, "chart_status": "unknown", "turn_status": "incomplete"}
+                      if required_chart else None)
     if setup_message:
-        setup_content = invoke_chat(server_url, session_id, setup_message, remaining_timeout_seconds(deadline))
-        setup_response_text = (extract_visible_answer(setup_content) if case.get("review_setup_exchange")
-                               else extract_response_text(setup_content))
-        if has_sse_event(setup_content, "error"):
-            raise SmokeCaseFailure("前置消息出现 SSE 错误", session_id=session_id, setup_response_text=setup_response_text)
-        if not has_sse_event(setup_content, "done"):
-            raise SmokeCaseFailure("前置消息缺少 SSE done", session_id=session_id, setup_response_text=setup_response_text)
-        if (case.get("review_setup_exchange") or case.get("setup_response_must_contain_all")
-                or case.get("setup_response_must_not_contain")) and not setup_response_text.strip():
-            raise SmokeCaseFailure("未取得需核对的前置正文", session_id=session_id)
-        for expected in case.get("setup_response_must_contain_all") or []:
-            if str(expected) not in setup_response_text:
-                raise SmokeCaseFailure("前置答复缺少要求的内容", session_id=session_id, setup_response_text=setup_response_text)
-        for forbidden in case.get("setup_response_must_not_contain") or []:
-            if str(forbidden) in setup_response_text:
-                raise SmokeCaseFailure("前置答复包含不允许的内容", session_id=session_id, setup_response_text=setup_response_text)
-    if setup_message and not local_trace:
-        setup_trace_id, _ = poll_trace_detail(
-            langfuse_url,
-            headers,
-            session_id,
-            timeout_seconds=remaining_timeout_seconds(deadline),
-            poll_interval_seconds=max(1, poll_interval_seconds),
-            max_limit=max_polls,
-        )
-        excluded_trace_ids.add(setup_trace_id)
+        try:
+            setup_content = invoke_chat(server_url, session_id, setup_message, remaining_timeout_seconds(deadline))
+            if required_chart:
+                setup_evidence = setup_turn_evidence(setup_content, required_chart, session_id)
+            setup_response_text = (extract_visible_answer(setup_content) if case.get("review_setup_exchange") or required_chart
+                                   else extract_response_text(setup_content))
+            if has_sse_event(setup_content, "error"):
+                raise RuntimeError("前置消息出现 SSE 错误")
+            if not has_sse_event(setup_content, "done"):
+                raise RuntimeError("前置消息缺少 SSE done")
+            if (case.get("review_setup_exchange") or case.get("setup_response_must_contain_all")
+                    or case.get("setup_response_must_not_contain")) and not setup_response_text.strip():
+                raise RuntimeError("未取得需核对的前置正文")
+            for expected in case.get("setup_response_must_contain_all") or []:
+                if str(expected) not in setup_response_text:
+                    raise RuntimeError("前置答复缺少要求的内容")
+            for forbidden in case.get("setup_response_must_not_contain") or []:
+                if str(forbidden) in setup_response_text:
+                    raise RuntimeError("前置答复包含不允许的内容")
+            if not local_trace:
+                setup_trace_id, _ = poll_trace_detail(
+                    langfuse_url, headers, session_id, timeout_seconds=remaining_timeout_seconds(deadline),
+                    poll_interval_seconds=max(1, poll_interval_seconds), max_limit=max_polls,
+                )
+                excluded_trace_ids.add(setup_trace_id)
+                if setup_evidence is not None:
+                    setup_evidence["langfuse_trace_id"] = setup_trace_id
+        except Exception as exc:
+            raise SmokeCaseFailure(str(exc), session_id=session_id, setup_response_text=setup_response_text,
+                                   setup_evidence=setup_evidence) from exc
 
     try:
         chat_content = invoke_chat(
@@ -637,7 +703,7 @@ def smoke_case(
             exc,
         )
         raise SmokeCaseFailure(str(exc), session_id=session_id, trace_id=trace_id,
-                               setup_response_text=setup_response_text) from exc
+                               setup_response_text=setup_response_text, setup_evidence=setup_evidence) from exc
     expected_route_primary = str(case.get("expected_route_primary") or "").strip()
     expected_task_intents = parse_csv_list(list(case.get("expected_task_intent_any") or []))
     expected_turn_types = parse_csv_list(list(case.get("expected_turn_type_any") or []))
@@ -665,7 +731,7 @@ def smoke_case(
         raise SmokeCaseFailure(str(exc), session_id=session_id,
                                trace_id=getattr(exc, "trace_id", trace_id), response_text=response_text,
                                setup_response_text=setup_response_text,
-                               visible_answer=extract_visible_answer(chat_content)) from exc
+                               visible_answer=extract_visible_answer(chat_content), setup_evidence=setup_evidence) from exc
 
     try:
         if "event: done" not in chat_content:
@@ -789,6 +855,8 @@ def smoke_case(
             result["visible_answer"] = extract_visible_answer(chat_content)
             if setup_message:
                 result["setup_response_text"] = setup_response_text
+        if setup_evidence is not None:
+            result["setup_evidence"] = setup_evidence
         return result
     except Exception as exc:
         if write_scores and score_config_ids:
@@ -803,6 +871,7 @@ def smoke_case(
             quality_violations=quality_violations,
             setup_response_text=setup_response_text,
             visible_answer=extract_visible_answer(chat_content),
+            setup_evidence=setup_evidence,
         ) from exc
 
 
@@ -810,6 +879,8 @@ def failed_case_result(case_id: str, error: Exception, include_response: bool = 
     """Build a report row for failures, preserving trace context when available."""
     result = {"id": case_id, "passed": False, "error": str(error)}
     if isinstance(error, SmokeCaseFailure):
+        if error.setup_evidence is not None:
+            result["setup_evidence"] = error.setup_evidence
         if error.session_id:
             result["session_id"] = error.session_id
         if error.trace_id:

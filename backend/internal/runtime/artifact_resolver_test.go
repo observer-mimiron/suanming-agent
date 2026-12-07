@@ -365,3 +365,38 @@ func completeProfileForResolver(year float64) map[string]any {
 		"gender": "男", "birthplace": "北京",
 	}
 }
+
+func TestResolveArtifactFocusKeepsSiblingSeparateFromSelf(t *testing.T) {
+	st := state.NewSession("")
+	st.MergeProfile(completeProfileForResolver(1988))
+	self := st.ActiveSubject()
+	route := policy.ApprovedRoute{PrimaryDomain: "ziwei", TaskIntent: "collect_profile", Slots: schemas.DecisionSlots{TargetSubject: "妹妹", Profile: completeProfileForResolver(1990)}}
+	r := resolveArtifactFocus(st, route, "刚才那张是我的。现在看我妹妹：女，公历1990年9月9日6点整在香港出生。她的命宫里有什么主星？")
+	if r.Slots.TargetSubject != "妹妹" || st.ActiveSubject().ID == self.ID || len(st.ActiveProfile()) != 0 {
+		t.Fatalf("妹妹没有独立的人物归属: %v %v", r.Slots.TargetSubject, st.ActiveSubject())
+	}
+}
+
+func TestSiblingBindingAcrossRoutesAndLegacyLabels(t *testing.T) {
+	st := state.NewSession("")
+	old := st.MergeSubjectProfile("我的妹妹", completeProfileForResolver(1990))
+	for _, label := range []string{"我妹妹", "妹妹", "我的妹妹"} {
+		part := contracts.AnswerPart{Subjects: []string{label}}
+		if got, ok := boundLabel(st, part); !ok || got != old.Display {
+			t.Fatalf("分题未复用人物 %q: %q %t", label, got, ok)
+		}
+		r := resolveArtifactFocus(st, policy.ApprovedRoute{}, label+"的命宫主星是什么？")
+		if r.Slots.TargetSubject != old.Display || st.ActiveSubject().ID != old.ID {
+			t.Fatalf("查值未复用已有妹妹的资料: %+v", r)
+		}
+	}
+	st.MergeSubjectProfile("妹妹", completeProfileForResolver(1995))
+	if _, ok := boundLabel(st, contracts.AnswerPart{Subjects: []string{"我妹妹"}}); ok {
+		t.Fatal("两个同称谓的既有人物不能自动合并")
+	}
+	before := st.ActiveSubject().ID
+	r := resolveArtifactFocus(st, policy.ApprovedRoute{}, "刚才那张是我的。现在看我妹妹：女，公历1990年9月9日6点整在香港出生。我的命宫主星是什么？")
+	if !r.NeedsClarification || len(r.Slots.Profile) > 0 || before != st.ActiveSubject().ID {
+		t.Fatal("提供妹妹的资料后又查本人，不能将资料与问题绑到同一个人")
+	}
+}

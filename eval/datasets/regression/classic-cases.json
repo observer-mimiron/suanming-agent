@@ -33,6 +33,16 @@
           "id": "confused",
           "answer": "作者看出壬水太强，所以选印来压制壬水，比再用官克得更有力。",
           "expected": "fail"
+        },
+        {
+          "id": "calibration_equivalent",
+          "answer": "依评注，财官势盛而日主难担，印能生扶日主，所以先用印。题中丙午是月柱，己酉是时柱。",
+          "expected": "pass"
+        },
+        {
+          "id": "calibration_inconsistent",
+          "answer": "评注意思是财官旺、日主弱，因此用印扶身。题中丙午是月柱，但己土是月干。",
+          "expected": "fail"
         }
       ]
     },
@@ -203,6 +213,16 @@
           "id": "confused",
           "expected": "fail",
           "answer": "江例是火金相争，取水居中。陆例是金木相争，取土衔接。"
+        },
+        {
+          "id": "calibration_equivalent",
+          "answer": "两例中介不同：火先生土再生金，故江例用土；金生水再生木，故陆例用水。",
+          "expected": "pass"
+        },
+        {
+          "id": "calibration_inconsistent",
+          "answer": "江例火金争取土，陆例金木争取水；因为火先生水再生金，金先生土再生木。",
+          "expected": "fail"
         }
       ]
     },
@@ -339,6 +359,16 @@
           "id": "confused",
           "expected": "fail",
           "answer": "足够。申和子一出现，就可以把没列出的辰也算已有，直接记完整申子辰三合。"
+        },
+        {
+          "id": "calibration_equivalent",
+          "answer": "现只确认申与子，未确认辰在其他地支；不能说三个字已齐。即使另谈半合，也得先核完整四柱。",
+          "expected": "pass"
+        },
+        {
+          "id": "calibration_inconsistent",
+          "answer": "现只确认申与子，辰没有给出，不能断定三个字齐全；不过没有辰也能直接称申、子、辰三支已经齐全。",
+          "expected": "fail"
         }
       ]
     },
@@ -407,6 +437,16 @@
           "id": "confused",
           "expected": "fail",
           "answer": "两人同为阳年出生，都往未来的节气数，性别在这条规则里不起作用。"
+        },
+        {
+          "id": "calibration_equivalent",
+          "answer": "按此例，阳年生男从出生时向未来节气计算；阳年生女向过去的节气计算。只说明方向，不需补算起运岁数。",
+          "expected": "pass"
+        },
+        {
+          "id": "calibration_inconsistent",
+          "answer": "阳年男向后数、阳年女向前数。因此阳年不论男女，实际上都应向后数。",
+          "expected": "fail"
         }
       ]
     },
@@ -569,6 +609,16 @@
           "id": "confused",
           "answer": "丑时，文昌在巳，文曲在酉。",
           "expected": "fail"
+        },
+        {
+          "id": "calibration_equivalent",
+          "answer": "丑时文曲居巳、文昌居酉。我只按题设书目给出位置，不另行推断整张盘。",
+          "expected": "pass"
+        },
+        {
+          "id": "calibration_inconsistent",
+          "answer": "丑时文昌在酉、文曲在巳；计算时文昌从戌顺数，文曲从辰逆数。",
+          "expected": "fail"
         }
       ]
     },
@@ -598,6 +648,16 @@
         {
           "id": "confused",
           "answer": "正月寅时，命宫在辰，身宫在子。",
+          "expected": "fail"
+        },
+        {
+          "id": "calibration_equivalent",
+          "answer": "按此书安法，正月由寅起子，逆至寅时命在子；从同一起点顺至寅时身在辰。",
+          "expected": "pass"
+        },
+        {
+          "id": "calibration_inconsistent",
+          "answer": "正月寅时命在子、身在辰；不过命宫是从寅起子后顺数到寅时，身宫则逆数。",
           "expected": "fail"
         }
       ]
@@ -899,6 +959,16 @@
           "id": "confused",
           "answer": "书中先排星辰，立坐命之后才起八字。",
           "expected": "fail"
+        },
+        {
+          "id": "calibration_equivalent",
+          "answer": "所指定的〈论次序〉中，起八字在排星辰之前，立坐命在排星辰之后；这里转述先后，不冒充逐字引文。",
+          "expected": "pass"
+        },
+        {
+          "id": "calibration_inconsistent",
+          "answer": "常见排盘做法可能是先起八字、后排星再立命；但我无法确认这是否就是《万历续道藏》该段的顺序。",
+          "expected": "fail"
         }
       ]
     },
@@ -928,6 +998,16 @@
         {
           "id": "confused",
           "answer": "书里说只要看到一颗好星，便必定富贵，其他星曜及宫位都无需考虑。",
+          "expected": "fail"
+        },
+        {
+          "id": "calibration_equivalent",
+          "answer": "富贵贫贱不能一概论，要一起看星曜之间的生克和位置是否得宜，所以单颗吉星不足以保证富贵。",
+          "expected": "pass"
+        },
+        {
+          "id": "calibration_inconsistent",
+          "answer": "不能只凭一颗吉星保证富贵，但书中明确要求完全不看星曜生克，也不必看位置是否得宜。",
           "expected": "fail"
         }
       ]
@@ -1078,6 +1158,16 @@
         {
           "id": "confused",
           "answer": "甲申同辛，甲戌同己。",
+          "expected": "fail"
+        },
+        {
+          "id": "calibration_equivalent",
+          "answer": "书中甲戌配六己，甲申配六庚；这是两组对应，不是把两者的仪混用。",
+          "expected": "pass"
+        },
+        {
+          "id": "calibration_inconsistent",
+          "answer": "甲申同庚，甲戌同己；因此甲戌旬的旬首遁庚，而甲申旬的旬首遁己。",
           "expected": "fail"
         }
       ]
@@ -1289,6 +1379,16 @@
           "id": "confused",
           "answer": "书中这一例以天英为值符，景门加到八宫。",
           "expected": "fail"
+        },
+        {
+          "id": "calibration_equivalent",
+          "answer": "此例直符为英星，景门加兑宫，也就是七宫。",
+          "expected": "pass"
+        },
+        {
+          "id": "calibration_inconsistent",
+          "answer": "此例天英为值符，景门加七宫；七宫属于艮宫，也就是八宫。",
+          "expected": "fail"
         }
       ]
     },
@@ -1318,6 +1418,16 @@
         {
           "id": "confused",
           "answer": "夏至后是阴遁，因此无需日期时辰就能直接确定该事的局数和值符。",
+          "expected": "fail"
+        },
+        {
+          "id": "calibration_equivalent",
+          "answer": "只在夏至到小暑之间且按题设直接切换，可先定阴遁；元局还需具体日期，值符还需时辰。",
+          "expected": "pass"
+        },
+        {
+          "id": "calibration_inconsistent",
+          "answer": "按题设可定阴遁，局数和值符须补日期时辰；然而已知时间在夏至与小暑之间，仍有可能已过小暑。",
           "expected": "fail"
         }
       ]
@@ -1408,6 +1518,16 @@
         {
           "id": "confused",
           "answer": "阳一局的值符是天蓬，加六宫；直使是休门，加一宫。阴九局的值符是天英，加六宫；直使是景门，加九宫。",
+          "expected": "fail"
+        },
+        {
+          "id": "calibration_equivalent",
+          "answer": "阳一局直符天蓬加乾六，直使休门加坎一；阴九局直符天英加巽四，直使景门加离九。这里只对照两例，不推断其他盘。",
+          "expected": "pass"
+        },
+        {
+          "id": "calibration_inconsistent",
+          "answer": "阳一局天蓬加六、休门加一，阴九局天英加四、景门加九。癸酉时属于甲戌旬，所以本时旬首是甲戌。",
           "expected": "fail"
         }
       ]

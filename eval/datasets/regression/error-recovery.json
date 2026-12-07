@@ -1,11 +1,11 @@
 {
   "name": "runtime-repair-v1",
-  "description": "Repair Harness 回归：固化最近静态调候投影失败样本，验证无 SSE error、无裸错误码和 repair trace 收口",
+  "description": "自然触发观察：以静态调候投影历史失败样本请求完整分析，检查无 SSE error、无裸错误码；无失败和恢复事件时单列未触发，不能认定恢复通过",
   "cases": [
     {
       "id": "repair-bazi-static-tiaohou-anchor-1991-nanjing",
       "timeout_seconds": 300,
-      "message": "1991年10月5日12点40分 南京 男",
+      "message": "男，公历1991年10月5日12点40分在南京出生。请全面分析八字，包括命盘结构、大运和当前流年。",
       "include_response": true,
       "sse_must_not_emit_error": true,
       "response_must_contain_all": ["强弱", "大运"],
@@ -29,7 +29,7 @@
         "conjectured": "静态投影合同会把调候锚点不完整拦在用户可见错误前",
         "refuted_by": "线上 SSE 曾裸出 BAZI_STATIC_PROJECTION_FAILED",
         "learned": "static.tiaohou_anchor 需要有限 canonical repair；失败后必须 facts-only 降级",
-        "criterion_now": "在线断言无 SSE error、无裸错误码；确定性 repair 细节由 make eval-repair 前置 Go tests 覆盖"
+        "criterion_now": "在线断言无 SSE error、无裸错误码；另核对实际失败和恢复事件，缺事件单列未触发，不计恢复通过。确定性 repair 细节由 make eval-repair 前置 Go tests 覆盖"
       }
     }
   ]

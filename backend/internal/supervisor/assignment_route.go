@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/observer-mimiron/suanming-agent/internal/contracts"
 	"github.com/observer-mimiron/suanming-agent/internal/intent"
@@ -394,11 +395,19 @@ func awaitingBirthClock(afterDate string, profile map[string]any) bool {
 
 var birthClockToConfirm = regexp.MustCompile(`^(?:具体几点|出生时间|出生时辰)(?:我|还|要|得|再|去|需要|先)*(?:问|查|确认|核实)`)
 
+// 更正出生钟点可只提供时刻。只认与出生时间直接相连的更正语和单一钟点，避免采入会面时间。
+var correctedBirthClock = regexp.MustCompile(`(?:出生(?:时间|时辰)(?:更正为|改为|改成)|(?:几点出生|出生时间|出生时辰)(?:说错了?|记错了?|写错了?)[，,、]?(?:家人)?(?:确认|核实|正确时间|实际)(?:是|为)?)` + declarationClock + `(?:[。；;，,！？!?\s]|$)`)
+
 // singleSubjectProfile 在单一明确对象和单份生日下，从整条消息回收有原文依据的资料。
 func singleSubjectProfile(msg string, st *state.SessionState, parts []contracts.AnswerPart, slots schemas.DecisionSlots) map[string]any {
 	if len(parts) != 1 || parts[0].Kind != "reading" || len(parts[0].Subjects) != 1 ||
-		parts[0].Subjects[0] != slots.TargetSubject || !strings.Contains(msg, slots.TargetSubject) ||
 		slots.TargetSubject == "" {
+		return nil
+	}
+	label := parts[0].Subjects[0]
+	self := func(s string) bool { return slices.Contains([]string{"我", "自己", "我自己", "本人"}, s) }
+	sameSelf := self(label) && self(slots.TargetSubject)
+	if label != slots.TargetSubject && !sameSelf || !strings.Contains(msg, label) && !(sameSelf && strings.Contains(msg, "我")) {
 		return nil
 	}
 	labels := slices.Clone(subjectLabels)
@@ -410,14 +419,38 @@ func singleSubjectProfile(msg string, st *state.SessionState, parts []contracts.
 		}
 	}
 	for _, label := range labels {
-		if label != slots.TargetSubject && strings.Contains(msg, label) {
+		if label != slots.TargetSubject && !(sameSelf && self(label)) && strings.Contains(msg, label) {
 			return nil
 		}
 	}
 	// 只接收所选人物（或紧接着的代词、无主语资料）给出的生日，另一位尚未建档的人也不能串入。
 	dates := explicitBirthDatePattern.FindAllStringIndex(msg, 2)
+	if len(dates) == 0 && !intent.UnknownBirthHour(msg) {
+		if matches := correctedBirthClock.FindAllStringIndex(msg, 2); len(matches) == 1 {
+			// 确认被更正的时刻紧跟所选人物。“我妈妈的出生时间”不能仅凭前缀“我”更正本人。
+			before := msg[:matches[0][0]]
+			if at := strings.LastIndexAny(before, "。；;，,！？!?\n"); at >= 0 {
+				_, size := utf8.DecodeRuneInString(before[at:])
+				before = before[at+size:]
+			}
+			owner := strings.TrimSpace(before)
+			owner = strings.TrimSuffix(strings.TrimSuffix(strings.TrimSuffix(owner, "把"), "之前"), "的")
+			if !(owner == label || sameSelf && self(owner) || owner == "" && st != nil && (st.Subject == label || sameSelf && self(st.Subject))) {
+				return nil
+			}
+			clock := correctedBirthClock.FindStringSubmatch(msg[matches[0][0]:matches[0][1]])
+			return declaredClockFields(clock[1], clock[2], clock[3], clock[4]+clock[5])
+		}
+	}
 	if len(dates) != 1 {
 		return nil
+	}
+	// 未署名的完整资料句只在同一条明确的单人本人咨询里采用，不给其他人的分题认领。
+	if sameSelf {
+		head, _, _ := strings.Cut(msg, "。")
+		if owner, profile := birthStatement(head); owner == "" && profile != nil {
+			return profile
+		}
 	}
 	lead := msg[:dates[0][0]]
 	if fields := strings.FieldsFunc(lead, func(r rune) bool { return strings.ContainsRune("，,。！？!?；;：:\n", r) }); len(fields) > 0 {

@@ -48,6 +48,60 @@ class EvalLayoutTest(unittest.TestCase):
 
 
 class EvalTimeoutTest(unittest.TestCase):
+    def test_main_setup_chart_requirements_match_reuse_and_corrections(self):
+        root = pathlib.Path(__file__).resolve().parents[2]
+        cases = runner.load_dataset(str(root / "eval/datasets/agent-eval.json"))["cases"]
+        bazi = {"work-bazi-followup", "bazi-follow-01", "bazi-follow-03", "bazi-follow-05", "bazi-follow-09",
+                "bazi-correct-01", "bazi-correct-03", "bazi-correct-05", "bazi-correct-07"}
+        ziwei = {"ziwei-follow-02", "ziwei-follow-04", "ziwei-follow-06", "ziwei-follow-08", "ziwei-follow-10",
+                 "ziwei-correct-02", "ziwei-correct-04", "ziwei-correct-06"}
+        actual = {c["id"]: c["setup_required_chart"] for c in cases if "setup_required_chart" in c}
+        self.assertEqual(actual, {**dict.fromkeys(bazi, "bazi-chart"), **dict.fromkeys(ziwei, "ziwei-chart")})
+        self.assertTrue(all(c.get("setup_message") for c in cases if c["id"] in actual))
+
+    def test_setup_chart_evidence_is_bound_to_first_turn_and_survives_failure(self):
+        case = {"id": "two-turn", "setup_message": "排八字", "message": "继续",
+                "setup_required_chart": "bazi-chart", "required_observations": ["sse_emit"]}
+        chart = ('event: component\ndata: ' + json.dumps({"type": "bazi-chart", "payload": {"pillars": [
+            {"name": name, "stem": "甲", "branch": "子"} for name in ("年柱", "月柱", "日柱", "时柱")
+        ]}}, ensure_ascii=False) + '\n\n')
+        inspection = ('event: component\ndata: {"type":"run-inspection",'
+                      '"payload":{"session_id":"fixed","trace_id":"setup-trace","status":"ok"}}\n\n')
+        done = 'event: done\ndata: {}\n\n'
+        trace = {"observations": [{"name": "sse_emit"}]}
+        with mock.patch.object(runner, "unique_case_session_id", return_value="fixed"), \
+             mock.patch.object(runner, "invoke_chat", side_effect=[inspection + done, chart + done]), \
+             mock.patch.object(runner, "local_trace_detail", return_value=("second-trace", trace)):
+            result = runner.smoke_case(case, "http://localhost", "", {}, 30, 1, 1, False, local_trace=True)
+        self.assertEqual(result["setup_evidence"]["chart_status"], "not_observed")
+        self.assertEqual(result["setup_evidence"]["trace_id"], "setup-trace")
+        with mock.patch.object(runner, "unique_case_session_id", return_value="fixed"), \
+             mock.patch.object(runner, "invoke_chat", side_effect=[chart + inspection + done, RuntimeError("second failed")]):
+            with self.assertRaises(runner.SmokeCaseFailure) as caught:
+                runner.smoke_case(case, "http://localhost", "", {}, 30, 1, 1, False, local_trace=True)
+        result = runner.failed_case_result("two-turn", caught.exception, include_response=True)
+        self.assertEqual(result["setup_evidence"]["chart_status"], "observed")
+        self.assertEqual(result["setup_evidence"]["trace_id"], "setup-trace")
+        incomplete_chart = 'event: component\ndata: {"type":"bazi-chart","payload":{"pillars":[]}}\n\n' + done
+        self.assertEqual(runner.setup_turn_evidence(incomplete_chart, "bazi-chart", "fixed")["chart_status"], "unknown")
+
+    def test_setup_evidence_survives_incomplete_first_turn(self):
+        case = {"id": "setup", "setup_message": "排紫微", "message": "继续", "setup_required_chart": "ziwei-chart"}
+        body = 'event: text\ndata: 请提供日期\n\n'
+        with mock.patch.object(runner, "invoke_chat", return_value=body):
+            with self.assertRaises(runner.SmokeCaseFailure) as caught:
+                runner.smoke_case(case, "http://localhost", "", {}, 30, 1, 1, False, local_trace=True)
+        result = runner.failed_case_result("setup", caught.exception, include_response=True)
+        self.assertEqual(result["setup_evidence"]["chart_status"], "unknown")
+        self.assertEqual(result["setup_evidence"]["turn_status"], "incomplete")
+        malformed = 'event: component\ndata: {invalid\n\nevent: done\ndata: {}\n\n'
+        self.assertEqual(runner.setup_turn_evidence(malformed, "ziwei-chart", "fixed")["chart_status"], "unknown")
+        invalid = 'event: component\ndata: {"type":"ziwei-chart","payload":{"error":"empty"}}\n\nevent: done\ndata: {}\n\n'
+        self.assertEqual(runner.setup_turn_evidence(invalid, "ziwei-chart", "fixed")["chart_status"], "unknown")
+        chart = ('event: component\ndata: ' + json.dumps({"type": "ziwei-chart", "payload": {
+            "palaces": [{"name": "命宫", "earthly_branch": "申"}]}}, ensure_ascii=False) + '\n\nevent: done\ndata: {}\n\n')
+        self.assertEqual(runner.setup_turn_evidence(chart, "ziwei-chart", "fixed")["chart_status"], "observed")
+
     def test_classic_cases_keep_verifiable_sources_and_scoring_controls(self):
         root = pathlib.Path(__file__).resolve().parents[2]
         dataset = runner.load_dataset(str(root / "eval/datasets/regression/classic-cases.json"))
@@ -405,6 +459,18 @@ class EvalTimeoutTest(unittest.TestCase):
             args.tier = "P2"
             with self.assertRaisesRegex(ValueError, "级别"):
                 judge.run_evidence_review(args)
+
+    def test_setup_summary_requires_first_turn_confirmation_and_keeps_end_to_end_rows(self):
+        confirmed = dict(turn_status="complete", trace_id="first", trace_session_matches=True,
+                         trace_status="ok", chart_status="observed")
+        live = dict(kind="live", tier="P1", verdict="fail", setup_evidence=confirmed)
+        rows = [live, {**live, "setup_evidence": {**confirmed, "chart_status": "not_observed"}},
+                {**live, "setup_evidence": {**confirmed, "trace_session_matches": False}},
+                {**live, "kind": "control"}, {**live, "setup_evidence": {}}]
+        result = judge.summarize_setup_charts(rows)
+        self.assertEqual(result["setup"], {"confirmed": 1, "not_observed": 1, "unverified": 2})
+        self.assertEqual(result["confirmed_outcomes"]["fail"], 1)
+        self.assertEqual(judge.summarize_tiers(rows)["P1"]["total"], 4)
 
     def test_tier_summary_keeps_failures_in_denominator_and_excludes_controls(self):
         rows = [{"kind": "live", "tier": "P0", "verdict": "pass"},
@@ -1268,6 +1334,39 @@ class EvalTimeoutTest(unittest.TestCase):
         self.assertEqual(result, {"written": 5, "skipped_existing": 0})
         self.assertEqual(write.call_count, 5)
         self.assertEqual(write.call_args_list[0].args[3], "judge_answer_task_complete")
+
+
+class TraceSnapshotAdapterTest(unittest.TestCase):
+    def test_snapshot_precedes_all_legacy_fields(self):
+        trace = {"primary_domain": "ziwei", "task_intent": "old", "metadata": {"attributes": {
+            "approved_route.primary_domain": "qimen",
+            "runtime.execution_snapshot": {"primary_domain": "bazi", "task_intent": "fortune_followup"}}}}
+        self.assertEqual(common.get_route_primary(trace), "bazi")
+        self.assertEqual(common.get_trace_field(trace, "task_intent"), "fortune_followup")
+
+    def test_empty_snapshot_does_not_resurrect_legacy_route_or_intent(self):
+        for snapshot in ({}, {"primary_domain": "", "task_intent": None}):
+            trace = {"primary_domain": "bazi", "task_intent": "old", "metadata": {"attributes": {
+                "approved_route.primary_domain": "qimen", "runtime.execution_snapshot": snapshot}}}
+            self.assertEqual(common.get_route_primary(trace), "")
+            self.assertEqual(common.get_trace_field(trace, "task_intent"), "")
+
+    def test_root_attributes_shape_and_unrelated_fields(self):
+        trace = {"turn_type": "agent_reading", "attributes": {"runtime.execution_snapshot": {
+            "primary_domain": "ziwei", "conversation_intent": "consult"}}}
+        self.assertEqual(common.get_route_primary(trace), "ziwei")
+        self.assertEqual(common.get_trace_field(trace, "conversation_intent"), "consult")
+        self.assertEqual(common.get_trace_field(trace, "turn_type"), "agent_reading")
+
+    def test_old_formats_and_malformed_snapshot_preserve_existing_fallback(self):
+        for snapshot in (None, "not-a-map", []):
+            trace = {"metadata": {"attributes": {"runtime.execution_snapshot": snapshot,
+                        "approved_route.primary_domain": "bazi", "task_intent": "collect_profile"}}}
+            self.assertEqual(common.get_route_primary(trace), "bazi")
+            self.assertEqual(common.get_trace_field(trace, "task_intent"), "collect_profile")
+        self.assertEqual(common.get_route_primary({"primary_domain": "qimen"}), "qimen")
+        self.assertEqual(common.get_trace_field({"metadata": {"resourceAttributes": {"task_intent": "legacy"}}}, "task_intent"), "legacy")
+        self.assertEqual(common.get_route_primary(None), "")
 
 
 if __name__ == "__main__":

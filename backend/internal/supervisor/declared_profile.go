@@ -19,7 +19,9 @@ import (
 // 每段必须是完整的单人公历资料。整段匹配防止把下一句事件时刻或换题内容当作出生信息。
 const clockNumber = `(?:[0-9]{1,2}|[零一二两三四五六七八九十]{1,3})`
 
-var declaredBirth = regexp.MustCompile(`^([\p{Han}]{0,12}?)(?:是|为)?([男女])[，,、]?公历([12][0-9]{3}年[0-9]{1,2}月[0-9]{1,2}日)(凌晨|早上|早晨|上午|中午|下午|傍晚|晚上)?(` + clockNumber + `)(?:[点时](?:(半)|(` + clockNumber + `)分?|整|钟)?|[:：]([0-9]{2}))(?:[，,、]在?|在)([\p{Han}]{2,8})出生$`)
+const declarationClock = `(凌晨|早上|早晨|上午|中午|下午|傍晚|晚上)?(` + clockNumber + `)(?:[点时](?:(半)|(` + clockNumber + `)分?|整|钟)?|[:：]([0-9]{2}))`
+
+var declaredBirth = regexp.MustCompile(`^([\p{Han}]{0,12}?)(?:是|为)?([男女])[，,、]?公历([12][0-9]{3}年[0-9]{1,2}月[0-9]{1,2}日)(?:` + declarationClock + `)?(?:[，,、]在?|在)([\p{Han}]{2,8})出生$`)
 
 // clockValue 解析六十以内的中文或数字时分，拒绝含糊或不规范的写法。
 func clockValue(s string) (int, bool) {
@@ -60,14 +62,28 @@ func birthStatement(sentence string) (string, map[string]any) {
 	if _, err := time.Parse("2006年1月2日", m[3]); err != nil {
 		return "", nil
 	}
-	hour, ok := clockValue(m[5])
-	if !ok || hour > 23 || m[4] != "" && hour > 12 {
-		return "", nil
-	}
-	switch m[4] {
-	case "下午", "晚上", "傍晚":
-		if hour == 0 || hour == 12 && m[4] != "下午" {
+	p := routedProfile(m[3])
+	if m[5] != "" {
+		clock := declaredClockFields(m[4], m[5], m[6], m[7]+m[8])
+		if clock == nil {
 			return "", nil
+		}
+		p["hour"], p["minute"] = clock["hour"], clock["minute"]
+	}
+	p["birthplace"], p["gender"] = m[9], m[2]
+	return m[1], p
+}
+
+// declaredClockFields 为首次声明和之后更正使用相同的时段、时分规则；没有时辰不能写成零点。
+func declaredClockFields(period, hourText, half, minuteText string) map[string]any {
+	hour, ok := clockValue(hourText)
+	if !ok || hour > 23 || period != "" && hour > 12 {
+		return nil
+	}
+	switch period {
+	case "下午", "晚上", "傍晚":
+		if hour == 0 || hour == 12 && period != "下午" {
+			return nil
 		}
 		if hour < 12 {
 			hour += 12
@@ -76,39 +92,46 @@ func birthStatement(sentence string) (string, map[string]any) {
 		if hour >= 1 && hour <= 2 {
 			hour += 12
 		} else if hour != 11 && hour != 12 {
-			return "", nil
+			return nil
 		}
 	case "早上", "早晨", "上午", "凌晨":
 		if hour == 12 {
-			return "", nil
+			return nil
 		}
 	}
 	minute := 0
-	if m[6] != "" {
+	if half != "" {
 		minute = 30
-	} else if digits := m[7] + m[8]; digits != "" {
+	} else if digits := minuteText; digits != "" {
 		minute, ok = clockValue(digits)
 		if !ok {
-			return "", nil
+			return nil
 		}
 	}
-	p := routedProfile(m[3])
-	p["hour"], p["minute"] = float64(hour), float64(minute)
-	p["birthplace"], p["gender"] = m[9], m[2]
-	return m[1], p
+	return map[string]any{"hour": float64(hour), "minute": float64(minute)}
 }
 
 // declaredForSubject 仅从唯一明确属于该人的资料段取值，同名重复陈述交给澄清处理。
 func declaredForSubject(msg, label string) map[string]any {
 	var found map[string]any
 	for _, s := range strings.FieldsFunc(msg, func(r rune) bool { return strings.ContainsRune("。；;！？!?\n", r) }) {
+		heading, body := intent.NamedBirthDeclaration(s)
+		if heading != "" {
+			s = body
+		}
 		owner, p := birthStatement(s)
+		if heading != "" && owner == "" {
+			owner = heading
+		}
 		if p == nil {
 			continue
 		}
 		matched := owner == label
+		if sibling := intent.SiblingLabel(owner); sibling != "" {
+			matched = sibling == intent.SiblingLabel(label)
+		}
 		if slices.Contains([]string{"我", "自己", "本人", "我自己"}, label) {
-			matched = slices.Contains([]string{"我", "本人", "我自己"}, owner)
+			matched = slices.Contains([]string{"我", "本人", "我自己", "自己"}, owner)
 		}
 		for _, prefix := range []string{"朋友", "同事", "搭档", "合伙人"} {
 			matched = matched || owner == prefix+label
@@ -137,6 +160,9 @@ func declaredFieldRoute(msg string, st *state.SessionState) (policy.ApprovedRout
 	if profile == nil && !replacing {
 		// 初次咨询常先列日期、性别、出生地。只重排独立资料句的三个字段，复用同一资料解析。
 		head, _, _ := strings.Cut(msg, "。")
+		if owner, p := birthStatement(head); owner == "" && p != nil {
+			profile = p
+		}
 		fields := strings.FieldsFunc(head, func(r rune) bool { return r == '，' || r == ',' })
 		if len(fields) == 3 && slices.Contains([]string{"男", "女"}, strings.TrimSpace(fields[1])) && strings.HasPrefix(strings.TrimSpace(fields[0]), "公历") {
 			_, profile = birthStatement(fields[1] + "，" + fields[0] + "，" + fields[2])

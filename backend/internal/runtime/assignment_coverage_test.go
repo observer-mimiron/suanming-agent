@@ -88,7 +88,7 @@ func TestFailedReadingPreservesVerifiedChartAndSpecificGap(t *testing.T) {
 		return specialists.Result{Domain: r.Domain, Summary: "无法核验的候选。"}, nil
 	})
 	out, st, _ := runDelivery(t, e, assignedRoute(reading("八字", "带人有什么困难")))
-	if !strings.Contains(facts["本命结构"], "pillars") || !strings.Contains(out, "四柱") || !strings.Contains(out, "带人有什么困难") || !strings.Contains(out, "暂未核实盘面如何支持") || st.Execution.Assignments[0].State == "succeeded" {
+	if !st.HasBaziResult() || len(st.ActiveInterpretation("bazi")) != 0 || !strings.Contains(facts["本命结构"], "pillars") || !strings.Contains(out, "四柱") || !strings.Contains(out, "带人有什么困难") || !strings.Contains(out, "暂未核实盘面如何支持") || st.Execution.Assignments[0].State == "succeeded" {
 		t.Fatalf("核验输入=%v 答复=%s 状态=%+v", facts, out, st.Execution.Assignments)
 	}
 }
@@ -225,7 +225,7 @@ func TestPlainLanguageReadingUsesOnlyVerifiedQuote(t *testing.T) {
 		p.Style = "说人话"
 		out, st, _ := runDelivery(t, e, assignedRoute(p))
 		if m.reviews != 2 || m.drafts != 1 || st.Execution.Assignments[0].Attempt != 1 || strings.Contains(out, original) ||
-			(out == plain) != valid || (st.Execution.Assignments[0].State == "succeeded") != valid || (len(st.Assets) > 0) != valid {
+			(out == plain) != valid || (st.Execution.Assignments[0].State == "succeeded") != valid || !st.HasBaziResult() || !valid && len(st.ActiveInterpretation("bazi")) != 0 {
 			t.Fatalf("证据有效=%t，答复=%q，评审%d，改写%d", valid, out, m.reviews, m.drafts)
 		}
 	}
@@ -298,5 +298,16 @@ func TestPlainCandidateDoesNotTriggerTechnicalRewrite(t *testing.T) {
 	item.Candidate = strings.Repeat("七杀、食神、伤官、月令。", 20) + "官星藏支未透，岁运条件另由动态层说明。"
 	if needsPlainRewrite(item) {
 		t.Fatal("要求专业术语不能触发白话改写")
+	}
+}
+
+func TestPartialZiweiReadingIncludesBothAskedPalaces(t *testing.T) {
+	m := &reviewFixture{mark: func(_ reviewItem, _ int, mark *reviewMark) { mark.Status = "unknown" }}
+	e := deliveryExecutor(t, m, func(_ context.Context, r specialists.Request) (specialists.Result, error) {
+		return specialists.Result{Domain: r.Domain, Summary: "解释未通过核验。"}, nil
+	})
+	out, st, _ := runDelivery(t, e, assignedRoute(reading("紫微", "重新看命宫和身宫")))
+	if !st.HasZiWeiResult() || len(st.ActiveInterpretation("ziwei")) != 0 || !strings.Contains(out, "命宫在") || !strings.Contains(out, "身宫在") || !strings.Contains(out, "进一步的解读暂未核实") || st.Execution.Assignments[0].State == "succeeded" {
+		t.Fatalf("须分别交付已核实的两处宫位和解释缺口：%s %+v", out, st.Execution.Assignments)
 	}
 }

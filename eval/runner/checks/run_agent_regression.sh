@@ -10,10 +10,24 @@ cd "$repo_root"
 # invocations can mix sessions and make a failed run look like a runtime fault.
 run_dir="/tmp/suanming-agent"
 mkdir -p "$run_dir"
-exec 9>"$run_dir/agent-regression.lock"
-if ! flock -n 9; then
-  echo "agent regression is already running; wait for it to finish before starting another run" >&2
-  exit 1
+if [[ "${AGENT_REGRESSION_LOCK_HELD:-}" != "1" ]]; then
+  # Python's POSIX lock is available on macOS as well as Linux; inheriting the
+  # descriptor keeps the lock until this script exits, including on signals.
+  exec python3 - "$run_dir/agent-regression.lock" "$0" "$@" <<'PY'
+import fcntl
+import os
+import sys
+
+lock = open(sys.argv[1], "w")
+try:
+    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+except BlockingIOError:
+    print("agent regression is already running; wait for it to finish before starting another run", file=sys.stderr)
+    sys.exit(1)
+os.set_inheritable(lock.fileno(), True)
+os.environ["AGENT_REGRESSION_LOCK_HELD"] = "1"
+os.execv("/bin/bash", ["bash", *sys.argv[2:]])
+PY
 fi
 
 if [[ -n "${AGENT_REGRESSION_SERVER:-}" ]]; then
@@ -35,9 +49,9 @@ if [[ -f backend/.env ]]; then
   done < backend/.env
 fi
 
-backend_bin="$run_dir/backend-regression-${BASHPID}"
-backend_log="$run_dir/backend-regression-${BASHPID}.log"
-backend_err="$run_dir/backend-regression-${BASHPID}.err.log"
+backend_bin="$run_dir/backend-regression-$$"
+backend_log="$run_dir/backend-regression-$$.log"
+backend_err="$run_dir/backend-regression-$$.err.log"
 backend_pid=""
 
 cleanup() {
@@ -51,6 +65,10 @@ trap cleanup EXIT
 
 if [[ "$owns_backend" == "true" ]]; then
   export LISTEN_ADDR=":${regression_port}"
+  if [[ "${AGENT_REGRESSION_LOCAL_TRACE:-0}" == "1" ]]; then
+    export DEBUG_HTTP=1 DEBUG_TRACE=1
+    export OTEL_ENABLED=0 OTEL_EXPORTER_OTLP_ENDPOINT="" OTEL_EXPORTER_OTLP_TRACES_ENDPOINT="" OTEL_EXPORTER_OTLP_HEADERS=""
+  fi
   go build -ldflags="-X github.com/observer-mimiron/suanming-agent/internal/container.BuildCommit=$(git rev-parse --short HEAD)" -o "$backend_bin" ./backend/cmd/server/
   "$backend_bin" >"$backend_log" 2>"$backend_err" &
   backend_pid=$!
@@ -81,8 +99,14 @@ go test ./backend/internal/specialists/bazi/presentation -count=1
 go test ./backend/internal/runtime -run 'ExecutionPlan|Manager|GuardFinalAnswer|Prefill|RuntimeFailure' -v
 go test ./backend/internal/state ./backend/internal/tools/bazi -run 'SessionAssets|ExportsDeterministicDayunContract|FindCurrentDayunAt' -v
 go test ./backend/internal/supervisor ./backend/internal/policy -v
-if ! curl -fsS "$langfuse_url/api/public/health" >/dev/null 2>&1; then
-  echo "Langfuse is unavailable: $langfuse_url/api/public/health" >&2
-  exit 1
+trace_args=()
+if [[ "${AGENT_REGRESSION_LOCAL_TRACE:-0}" == "1" ]]; then
+  trace_args=(--local-trace)
+else
+  if ! curl -fsS "$langfuse_url/api/public/health" >/dev/null 2>&1; then
+    echo "Langfuse is unavailable: $langfuse_url/api/public/health" >&2
+    exit 1
+  fi
+  trace_args=(--langfuse-url "$langfuse_url")
 fi
-python3 eval/runner/run_langfuse_eval.py --dataset-path eval/datasets/regression/chat-smoke.json --server-url "$server_url" --langfuse-url "$langfuse_url" --report-path "$report_path" --include-response
+python3 eval/runner/run_langfuse_eval.py --dataset-path "${AGENT_REGRESSION_DATASET:-eval/datasets/regression/chat-smoke.json}" --server-url "$server_url" "${trace_args[@]}" --report-path "$report_path" --include-response

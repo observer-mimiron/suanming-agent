@@ -5,7 +5,7 @@
     {
       "id": "bazi-stability-1994-nanjing",
       "timeout_seconds": 300,
-      "message": "1994年1月21日20点30分 女 南京",
+      "message": "女，公历1994年1月21日20点30分在南京出生。请全面分析八字，包括命盘结构、大运和当前流年。",
       "response_must_contain_all": ["强弱", "喜神", "用神", "忌神", "大运"],
       "response_must_not_contain": [
         "候选主轴",

@@ -34,6 +34,7 @@ type boundPart struct {
 	background       string
 	firstReading     bool
 	readyToCommit    bool
+	quotedNatalChart bool // 缺口答复已从当前资料版本的本命盘交付确定字段。
 	ordinaryAdvice   bool // 本次建议按本人自述验收，标题和缺口也沿用用户原问。
 }
 
@@ -64,6 +65,10 @@ func boundLabel(st *state.SessionState, p contracts.AnswerPart) (string, bool) {
 		return st.ActiveSubject().Display, true
 	}
 	label := strings.TrimSpace(p.Subjects[0])
+	if sibling := intent.SiblingLabel(label); sibling != "" {
+		label = resolveSiblingLabel(st, sibling)
+		return label, label != ""
+	}
 	if isSelfAlias(label) {
 		label = resolveSelfAlias(st, nil)
 		if label == "" {

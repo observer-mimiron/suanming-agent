@@ -212,3 +212,51 @@ func TestExplicitOwnFieldAfterEarlierScalarConsult(t *testing.T) {
 		t.Fatalf("未转入本人单字段查值 %+v %v", r, err)
 	}
 }
+
+func TestAssignedBirthFactsAgreeWithUserStatement(t *testing.T) {
+	const msg = "女，公历1996年11月3日14点整在香港出生。想用八字看看。排盘上哪两个字是我的日柱？日主跟它有什么关系？"
+	d := schemas.SupervisorDecision{ConversationIntent: "consult", PrimaryDomain: "bazi", TaskIntent: "collect_profile", Confidence: .95,
+		Slots:       schemas.DecisionSlots{TargetSubject: "我", Profile: map[string]any{"hour": 14.0, "birthplace": "香港"}},
+		AnswerParts: []contracts.AnswerPart{{Kind: "reading", Source: "explicit", Subjects: []string{"我"}, Anchor: msg, Question: "我的日柱与日主是什么关系？", MethodText: "八字"}}}
+	r, err := liveDecisionClient(d).Approve(context.Background(), msg, state.NewSession(""))
+	if err != nil || len(r.AnswerParts) != 0 || r.Slots.Profile["hour"] != 14.0 || r.Slots.Profile["birthplace"] != "香港" {
+		t.Fatalf("查值路径丢失了原问的时间地点: %v, %v", r.Slots.Profile, err)
+	}
+	// 多出一个非查值问题后会走分题路径，这份资料仍须完整且属于本人。
+	r, err = liveDecisionClient(d).Approve(context.Background(), msg+"请再说说事业。", state.NewSession(""))
+	if err != nil || len(r.AnswerParts) != 1 || r.PartProfiles[0]["hour"] != 14.0 || r.PartProfiles[0]["birthplace"] != "香港" {
+		t.Fatalf("分题路径丢失了原问的时间地点: %v, %v", r.PartProfiles, err)
+	}
+}
+
+func TestAssignedBirthHourCorrectionUsesStatedClockOnly(t *testing.T) {
+	st := state.NewSession("")
+	st.MergeProfile(map[string]any{"year": 1988.0, "month": 3.0, "day": 6.0, "hour": 14.0, "minute": 30.0, "birthplace": "香港", "gender": "女"})
+	for _, tc := range []struct {
+		msg  string
+		want bool
+	}{
+		{"我之前把几点出生说错了，家人确认是10点。命宫身宫重新看一下。", true},
+		{"我妈妈的出生时间更正为10点。请重新看命宫。", false},
+		{"我忘了几点出生，家人说明天10点去核实。请重新看命宫。", false},
+	} {
+		d := schemas.SupervisorDecision{ConversationIntent: "consult", PrimaryDomain: "ziwei", TaskIntent: "amend_profile", Confidence: .95,
+			Slots:       schemas.DecisionSlots{TargetSubject: "自己", Profile: map[string]any{"hour": 10.0}},
+			AnswerParts: []contracts.AnswerPart{{Kind: "reading", Source: "explicit", Subjects: []string{"我"}, Anchor: tc.msg, Question: tc.msg}}}
+		r, err := liveDecisionClient(d).Approve(context.Background(), tc.msg, st)
+		if err != nil || (r.PartProfiles[0]["hour"] == 10.0) != tc.want || tc.want && r.PartProfiles[0]["minute"] != 0.0 {
+			t.Fatalf("%s: %v, %v", tc.msg, r.PartProfiles, err)
+		}
+	}
+}
+
+func TestNamedBirthStatementFillsScalarWithPreviousChart(t *testing.T) {
+	st := state.NewSession("")
+	st.MergeProfile(map[string]any{"year": 1988.0, "month": 5.0, "day": 21.0, "hour": 12.0, "gender": "女", "birthplace": "香港"})
+	msg := "刚才那张是我的。现在看我妹妹：女，公历1990年9月9日6点整在香港出生。她的命宫里有什么主星？"
+	r := policy.ApprovedRoute{PrimaryDomain: "ziwei", TaskIntent: "collect_profile", Slots: schemas.DecisionSlots{TargetSubject: "我", Profile: map[string]any{"hour": 12.0}}}
+	r = (&Client{}).normalizeApprovedRoute(context.Background(), msg, st, r)
+	if r.Slots.TargetSubject != "妹妹" || r.Slots.Profile["hour"] != 6.0 || r.Slots.Profile["year"] != 1990.0 || r.Slots.Profile["birthplace"] != "香港" {
+		t.Fatal(r.Slots)
+	}
+}
